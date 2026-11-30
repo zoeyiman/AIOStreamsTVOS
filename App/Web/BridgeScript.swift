@@ -1275,34 +1275,6 @@ enum BridgeScript {
     !!el.closest('[data-ui="search-input"], [data-ui="settings-search"]') ||
     listField(el);
 
-  // Leave the web results in the region tvOS gives its search results controller.
-  const searchKeyboardLayout = document.createElement('style');
-  let searchKeyboardPage = null;
-  const clearSearchKeyboardLayout = () => {
-    searchKeyboardLayout.remove();
-    searchKeyboardPage?.removeAttribute('data-native-search-keyboard');
-    searchKeyboardPage = null;
-  };
-  const fitSearchToKeyboard = (left, top, right) => {
-    if (!editing?.isConnected || !isSearchField(editing)) return;
-    const page = editing.closest('[data-ui="page-body"]');
-    if (!page) return;
-    clearSearchKeyboardLayout();
-    const bounds = page.getBoundingClientRect();
-    const leftGap = Math.max(0, Math.round(left * innerWidth - bounds.left));
-    const rightGap = Math.max(0, Math.round(bounds.right - right * innerWidth));
-    const topGap = Math.max(0, Math.round(top * innerHeight - Math.max(0, bounds.top)));
-    searchKeyboardLayout.textContent = `
-      [data-native-search-keyboard] {
-        margin-left: ${leftGap}px;
-        margin-right: ${rightGap}px;
-        margin-top: ${topGap}px;
-      }`;
-    searchKeyboardPage = page;
-    page.setAttribute('data-native-search-keyboard', '');
-    document.head.appendChild(searchKeyboardLayout);
-  };
-
   /** The app's keyboard for `el`, typing into it as it goes (`input`), until it closes (`done`). */
   const openKeyboard = (el) => {
     editing = el;
@@ -1324,7 +1296,6 @@ enum BridgeScript {
         el.type === 'number' ||
         el.type === 'tel',
       url: el.type === 'url' || el.inputMode === 'url' || el.autocomplete === 'url',
-      ...(search ? keyboardLook() : {}),
     });
   };
 
@@ -1603,77 +1574,6 @@ enum BridgeScript {
     );
   } catch {}
 
-  /*
-   * What the page's own background looks like, for the keyboard's box to be drawn the same, solid:
-   * the theme's colour, and with "Background from artwork" on, the artwork wash the page shows
-   * (upstream's components/shell/art-wash.tsx), a 320x180 canvas stretched over the screen.
-   */
-  const keyboardLook = () => {
-    const look = {};
-    try {
-      const page = document.querySelector("[data-ui='page-background']");
-      // Read off a probe in the page's colour: the background itself is clear over the app's wash.
-      let colour = '';
-      if (page) {
-        const probe = document.createElement('div');
-        probe.style.cssText = 'position:absolute;width:0;height:0;background:var(--background)';
-        page.appendChild(probe);
-        colour = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-      }
-      if (colour) look.background = colour;
-      // Over the app's own wash, the app adds it to the keyboard itself.
-      if (document.documentElement.hasAttribute('data-art-wash') &&
-          !document.documentElement.hasAttribute('data-app-wash')) {
-        const shown = [...document.querySelectorAll("[data-ui='art-wash'] canvas")].find(
-          (c) => c.style.visibility === 'visible' && c.style.zIndex === '1'
-        );
-        if (shown) look.wash = shown.toDataURL('image/jpeg', 0.92);
-      }
-    } catch {}
-    return look;
-  };
-
-  /*
-   * The search page opens the keyboard on its field as it opens, as tvOS's own search does, rather
-   * than waiting for Select on the field. Only a visit that starts empty: Back to a search's
-   * results, which has its term in the address, keeps the results on screen. Each visit's field
-   * opens it once, so closing the keyboard leaves the page alone.
-   */
-  let searchOpened = null;
-  const SEARCH_FIELD_TRIES = 40;
-  const SEARCH_FIELD_WAIT = 50;
-  const openSearchKeyboard = (tries = 0) => {
-    if (location.hash.slice(1).split('?')[0] !== '/search') return;
-    const box = document.querySelector('[data-ui="search-input"]');
-    const el = box && (isTextField(box) ? box : box.querySelector('input'));
-    if (!el || !el.isConnected) {
-      // The page draws its field a moment after the address changes.
-      if (tries < SEARCH_FIELD_TRIES) setTimeout(() => openSearchKeyboard(tries + 1), SEARCH_FIELD_WAIT);
-      return;
-    }
-    if (el === searchOpened || editing || el.value) return;
-    searchOpened = el;
-    openKeyboard(el);
-  };
-  /*
-   * The page's router (TanStack's hash history) moves between pages with history.pushState and
-   * replaceState, which fire no hashchange, so opening Search from the navigation never reached
-   * this. Both are wrapped here, at document start, before the router wraps them in turn; Back
-   * and Forward come as popstate. Checked after the call, once the address has changed.
-   */
-  for (const name of ['pushState', 'replaceState']) {
-    const original = history[name];
-    history[name] = function (...args) {
-      const result = original.apply(this, args);
-      setTimeout(() => openSearchKeyboard());
-      return result;
-    };
-  }
-  window.addEventListener('popstate', () => openSearchKeyboard());
-  window.addEventListener('hashchange', () => openSearchKeyboard());
-  window.addEventListener('load', () => openSearchKeyboard());
-
   Object.defineProperty(window, '__aioTV', {
     value: Object.freeze({
       down(name, repeat) {
@@ -1746,12 +1646,10 @@ enum BridgeScript {
         const el = editing;
         if (el && el.isConnected) setValue(el, value);
       },
-      searchKeyboardFrame: fitSearchToKeyboard,
       /** The app's keyboard closed; with `submit`, the field's form is sent. */
       done(submit) {
         const el = editing;
         editing = null;
-        clearSearchKeyboardLayout();
         // The key that opened the keyboard was let go over it, out of the page's sight.
         swallowed = null;
         if (!el || !el.isConnected) return;

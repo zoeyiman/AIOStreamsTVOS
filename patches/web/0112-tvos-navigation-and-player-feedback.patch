@@ -1,0 +1,971 @@
+diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
+--- a/packages/web/src/app/favourites/page.tsx
++++ b/packages/web/src/app/favourites/page.tsx
+@@ -6,7 +6,8 @@
+ import { Skeleton } from '@aiostreams/ui/skeleton';
+ import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
+ import { useSession } from '@/lib/jellyfin/session';
+-import { useItemPages } from '@/lib/jellyfin/queries';
++import { useItemPages, useResume } from '@/lib/jellyfin/queries';
++import { progressOf } from '@/lib/format';
+ import {
+   FAVOURITES,
+   useChannelPages,
+@@ -17,6 +18,7 @@
+ import { useInView } from '@/hooks/use-in-view';
+ import { useSearchParam } from '@/hooks/use-search-param';
+ import { PageBody, PageHeader } from '@/components/shell/page';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { PillTabs } from '@/components/pill-tabs';
+ import { MixedGrid } from '@/components/media/mixed-grid';
+ import { CardGrid } from '@/components/media/media-row';
+@@ -54,16 +56,36 @@
+ /* eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's item type */
+ const CHANNELS = 'TvChannel';
+ 
++const WATCH_KINDS = [
++  {
++    value: 'watched',
++    get label() {
++      return t`Watched`;
++    },
++  },
++  {
++    value: 'in-progress',
++    get label() {
++      return t`In progress`;
++    },
++  },
++];
++
+ const FAVOURITE_SORTS: SortKey[] = ['added', 'name', 'released', 'rating'];
+ 
+ export function FavouritesPage({ kind }: { kind?: string }) {
+   const { client } = useSession();
+   const live = useLiveTvShown();
+-  const kinds = live
+-    ? [...KINDS, { value: CHANNELS, label: t`Channels` }]
+-    : KINDS;
+-  const types = kinds.find((k) => k.value === kind)?.value ?? KINDS[0].value;
+-  const channels = types === CHANNELS;
++  const tv = appleTv();
++  const kinds = [
++    ...KINDS,
++    ...(live ? [{ value: CHANNELS, label: t`Channels` }] : []),
++    ...(tv ? WATCH_KINDS : []),
++  ];
++  const picked = kinds.find((k) => k.value === kind)?.value ?? KINDS[0].value;
++  const channels = picked === CHANNELS;
++  const watchFilter = picked === 'watched' || picked === 'in-progress';
++  const types = watchFilter ? KINDS[0].value : picked;
+   const [, setKind] = useSearchParam('kind');
+   const [sort, setSort] = useSortParam(FAVOURITE_SORTS, 'added');
+   const pages = useItemPages('', {
+@@ -74,14 +96,28 @@
+     sortBy: SORTS[sort.key],
+     descending: sort.descending,
+   });
+-  const items = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
++  const favourites = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
++  const resume = useResume({ enabled: picked === 'in-progress' });
++  const inProgress = new Set(
++    resume.data?.Items?.flatMap((item) => [item.Id, item.SeriesId])
++  );
++  const items =
++    picked === 'watched'
++      ? favourites.filter((item) => item.UserData?.Played)
++      : picked === 'in-progress'
++        ? favourites.filter(
++            (item) =>
++              !item.UserData?.Played &&
++              (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
++          )
++        : favourites;
+   const sentinel = useInView<HTMLDivElement>(
+     () => {
+       if (pages.hasNextPage && !pages.isFetchingNextPage)
+         void pages.fetchNextPage();
+     },
+     '800px',
+-    [items.length, types]
++    [favourites.length, picked]
+   );
+ 
+   return (
+@@ -99,7 +135,7 @@
+                   value={sort}
+                   onChange={setSort}
+                 />
+-                {!!items.length && (
++                {!watchFilter && !!items.length && (
+                   <Button
+                     data-ui="random-pick"
+                     size="sm"
+@@ -118,7 +154,7 @@
+         <PillTabs
+           name="kind"
+           options={kinds}
+-          value={types}
++          value={picked}
+           onChange={(next) =>
+             setKind(next === KINDS[0].value ? undefined : next)
+           }
+@@ -134,13 +170,21 @@
+                 items={items}
+                 client={client}
+                 loading={pages.isLoading}
++                artworkOnly={tv}
+               />
+             </div>
+-            {!pages.isLoading && !items.length && (
+-              <p className="text-[--muted]">
+-                <Trans>Nothing marked as a favourite yet.</Trans>
+-              </p>
+-            )}
++            {!pages.isLoading &&
++              !pages.hasNextPage &&
++              !items.length &&
++              !(picked === 'in-progress' && resume.isLoading) && (
++                <p className="text-[--muted]">
++                  {watchFilter ? (
++                    <Trans>Nothing found.</Trans>
++                  ) : (
++                    <Trans>Nothing marked as a favourite yet.</Trans>
++                  )}
++                </p>
++              )}
+           </>
+         )}
+         {pages.isFetchingNextPage && (
+diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
+--- a/packages/web/src/app/home/page.tsx
++++ b/packages/web/src/app/home/page.tsx
+@@ -31,6 +31,7 @@
+   untilLabel,
+ } from '@/lib/format';
+ import { href, itemPath, navigate, to, versionsPath } from '@/lib/paths';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { settings, useSetting, type FeaturedSource } from '@/lib/settings';
+ import { useFeature, useServerInfo } from '@/lib/jellyfin/server-info';
+ import { FollowHero, Hero } from '@/components/media/hero';
+@@ -253,6 +254,8 @@
+           <ItemMenu key={item.Id} item={item}>
+             <WideCard
+               onClick={() => {
++                if (appleTv() && id === 'resume')
++                  return navigate(itemPath(item));
+                 const startMs = ticksToMs(item.UserData?.PlaybackPositionTicks);
+                 if (straight(item, startMs)) picker.play(item, { startMs });
+                 else navigate(versionsPath(item));
+diff --git a/packages/web/src/app/item/_components/header.tsx b/packages/web/src/app/item/_components/header.tsx
+--- a/packages/web/src/app/item/_components/header.tsx
++++ b/packages/web/src/app/item/_components/header.tsx
+@@ -16,6 +16,7 @@
+ import { useSession } from '@/lib/jellyfin/session';
+ import {
+   useEpisodes,
++  useItem,
+   useNextUpFor,
+   useFetchNextUp,
+   useSeasons,
+@@ -136,18 +137,26 @@
+   item,
+   season,
+   hero,
++  episodeId,
+ }: {
+   item: BaseItemDto;
++  episodeId?: string;
+   season?: BaseItemDto;
+   /** The page has art across its top. */
+   hero: boolean;
+ }) {
+   const { client } = useSession();
+   const picker = useVersionPicker();
++  const tv = appleTv();
++  const requested = useItem(tv ? (episodeId ?? '') : '', { page: true });
++  const selectedEpisode =
++    requested.data?.SeriesId === item.Id ? requested.data : undefined;
+   const nextUp = useNextUpFor(item.Id!, item.Type === 'Series');
+   const fetchNextUp = useFetchNextUp();
+   // Play holds its place, and focus, while a show's next episode is on its way.
+-  const nextUpPending = item.Type === 'Series' && nextUp.isPending;
++  const nextUpPending =
++    item.Type === 'Series' &&
++    (nextUp.isPending || (!!episodeId && tv && requested.isPending));
+   const logo = logoUrl(client, item, { maxWidth: 416 });
+   const [logoFailed, setLogoFailed] = React.useState(false);
+   const poster = posterUrl(client, item, { maxWidth: 320 });
+@@ -178,7 +187,9 @@
+ 
+   const target =
+     item.Type === 'Series'
+-      ? nextUp.data?.Items?.[0]
++      ? episodeId && tv && requested.isPending
++        ? undefined
++        : (selectedEpisode ?? nextUp.data?.Items?.[0])
+       : item.Type === 'Movie'
+         ? item
+         : undefined;
+@@ -189,6 +200,10 @@
+       ? episodeCode(target.ParentIndexNumber, target.IndexNumber)
+       : '';
+   const resumeAt = clock(resumeMs);
++  const playTarget = (video: BaseItemDto, startMs: number) => {
++    if (tv) picker.open(video, { startMs });
++    else picker.play(video, { startMs });
++  };
+   const playLabel = resumeMs
+     ? code
+       ? t`Resume ${code}`
+@@ -319,15 +334,14 @@
+                 leftIcon={<IoPlay className="text-xl" />}
+                 onClick={() =>
+                   target
+-                    ? picker.play(target, { startMs: resumeMs })
++                    ? playTarget(target, resumeMs)
+                     : void fetchNextUp(item.Id!).then(
+                         (episode) =>
+                           episode &&
+-                          picker.play(episode, {
+-                            startMs: ticksToMs(
+-                              episode.UserData?.PlaybackPositionTicks
+-                            ),
+-                          })
++                          playTarget(
++                            episode,
++                            ticksToMs(episode.UserData?.PlaybackPositionTicks)
++                          )
+                       )
+                 }
+                 {...holdPlay}
+@@ -345,7 +359,7 @@
+                       className="rounded-full text-2xl"
+                       icon={<LuRotateCcw />}
+                       aria-label={t`Play from the start`}
+-                      onClick={() => picker.play(target, { startMs: 0 })}
++                      onClick={() => playTarget(target, 0)}
+                       {...holdRestart}
+                     />
+                   }
+@@ -363,7 +377,7 @@
+               className="rounded-full"
+               onClick={() => picker.open(target, { startMs: resumeMs })}
+             >
+-              <Trans>Streams</Trans>
++              Streams
+             </Button>
+           )}
+           {!labelled && (
+diff --git a/packages/web/src/app/item/page.tsx b/packages/web/src/app/item/page.tsx
+--- a/packages/web/src/app/item/page.tsx
++++ b/packages/web/src/app/item/page.tsx
+@@ -129,7 +129,12 @@
+           <HeaderSkeleton />
+         ) : (
+           <ItemTrailerContext.Provider value={trailer.context}>
+-            <Header item={data} season={season} hero={hero} />
++            <Header
++              item={data}
++              season={season}
++              hero={hero}
++              episodeId={episodeId}
++            />
+             {data.Type === 'Series' && (
+               <Seasons
+                 series={data}
+diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
+--- a/packages/web/src/app/live-tv/page.tsx
++++ b/packages/web/src/app/live-tv/page.tsx
+@@ -55,6 +55,7 @@
+ import { fitsAsPills, PillTabs } from '@/components/pill-tabs';
+ import { Combobox } from '@aiostreams/ui/combobox';
+ import { Select } from '@aiostreams/ui/select';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { useVersionPicker } from '@/features/versions/version-picker';
+ import {
+   BATCH,
+@@ -608,7 +609,16 @@
+         playingId={playingId}
+         onActive={follow}
+         onLeaveUp={leaveUp}
+-        onPlay={watch}
++        onPlay={(channel) => {
++          if (!appleTv() || !canPreview()) return watch(channel);
++          rememberChannel(channel.Id);
++          const row = channels.findIndex((entry) => entry.Id === channel.Id);
++          if (row >= 0) {
++            clearTimeout(following.current);
++            setActive(row);
++          }
++          if (!docked || playingId !== channel.Id) play(channel);
++        }}
+         onRange={onRange}
+       />
+     )
+diff --git a/packages/web/src/components/media/cards.tsx b/packages/web/src/components/media/cards.tsx
+--- a/packages/web/src/components/media/cards.tsx
++++ b/packages/web/src/components/media/cards.tsx
+@@ -372,6 +372,7 @@
+   title: string;
+   subtitle?: string;
+   itemType?: string;
++  artworkOnly?: boolean;
+   watched?: boolean;
+   favourite?: boolean;
+   /** Episodes left to watch, for a show. */
+@@ -409,8 +410,9 @@
+   const still = useReducedMotion();
+   const animated = props.animated && !still ? props.animated : undefined;
+   const [lines] = useSetting(settings.interface.posterLines);
+-  const showTitle = lines.includes('title');
+-  const showSubtitle = !!subtitle && lines.includes('year');
++  const showTitle = !props.artworkOnly && lines.includes('title');
++  const showSubtitle =
++    !props.artworkOnly && !!subtitle && lines.includes('year');
+   return (
+     <Anchor
+       data-ui="poster-card"
+@@ -449,8 +451,8 @@
+           data-ui="poster-card-shade"
+           className="absolute inset-0 bg-black/20 opacity-0 transition-opacity [transition-duration:250ms] group-hover/poster:opacity-100 group-focus-visible/poster:opacity-100"
+         />
+-        {watched && <WatchedMark />}
+-        {!watched && !!unwatched && (
++        {!props.artworkOnly && watched && <WatchedMark />}
++        {!props.artworkOnly && !watched && !!unwatched && (
+           <span
+             data-ui="unwatched-count"
+             className="absolute end-2 top-2 z-[2] rounded-full bg-brand-500 px-2 py-0.5 text-xs font-semibold text-white shadow"
+@@ -458,7 +460,9 @@
+             {unwatched}
+           </span>
+         )}
+-        {progress != null && progress > 0 && <ProgressBar percent={progress} />}
++        {!props.artworkOnly && progress != null && progress > 0 && (
++          <ProgressBar percent={progress} />
++        )}
+       </div>
+       {(showTitle || showSubtitle) && (
+         <div data-ui="poster-card-text" className="min-w-0 px-0.5">
+diff --git a/packages/web/src/components/media/mixed-grid.tsx b/packages/web/src/components/media/mixed-grid.tsx
+--- a/packages/web/src/components/media/mixed-grid.tsx
++++ b/packages/web/src/components/media/mixed-grid.tsx
+@@ -18,10 +18,12 @@
+   items,
+   client,
+   loading,
++  artworkOnly,
+ }: {
+   items: BaseItemDto[];
+   client: JellyfinClient;
+   loading?: boolean;
++  artworkOnly?: boolean;
+ }) {
+   const height = React.useRef(0);
+   const landscape =
+@@ -57,7 +59,8 @@
+                     { maxWidth: width }
+                   )
+                 }
+-                animated={animatedPosterOf(child)}
++                animated={artworkOnly ? undefined : animatedPosterOf(child)}
++                artworkOnly={artworkOnly}
+                 title={child.Name ?? ''}
+                 subtitle={itemSubtitle(child)}
+                 itemType={child.Type}
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -14,6 +14,9 @@
+   LuSkipBack,
+   LuSkipForward,
+ } from 'react-icons/lu';
++import { Modal } from '@aiostreams/ui/modal';
++import { useRestoreFocus } from '@/lib/input';
++import { TV_PLAYER_PANEL } from './panel-layout';
+ import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
+@@ -151,6 +154,8 @@
+     resume: boolean;
+   } | null>(null);
+   const [byEar, setByEar] = React.useState(false);
++  const [details, setDetails] = React.useState(false);
++  const restoreDetailsFocus = useRestoreFocus(details);
+   const [episodes, setEpisodes] = React.useState(false);
+   const [chapters, setChapters] = React.useState(false);
+   const [listing, setListing] = React.useState(false);
+@@ -170,6 +175,7 @@
+     menus > 0 ||
+     picking !== null ||
+     byEar ||
++    details ||
+     episodes ||
+     chapters ||
+     listing ||
+@@ -217,7 +223,7 @@
+     if (text) showNotice(text, 'failed' in syncOutcome ? 4000 : 2000);
+   }, [syncOutcome, showNotice]);
+   const togglePlay = () => {
+-    showFlash(latest.current.state.paused);
++    if (!appleTv()) showFlash(latest.current.state.paused);
+     latest.current.togglePlay();
+   };
+ 
+@@ -545,6 +551,15 @@
+           data-ui="player-top-end"
+           className="ms-auto flex items-center gap-3"
+         >
++          {appleTv() && item.Overview && (
++            <ControlButton
++              name="details"
++              label={t`Details`}
++              onClick={() => setDetails(true)}
++            >
++              <span aria-hidden="true">ⓘ</span>
++            </ControlButton>
++          )}
+           {clock && <PlayerClock />}
+           {onMinimise && (
+             <ControlButton
+@@ -791,6 +806,28 @@
+         </div>
+       </div>
+ 
++      {appleTv() && item.Overview && (
++        <Modal
++          open={details}
++          onOpenChange={setDetails}
++          onCloseAutoFocus={restoreDetailsFocus}
++          data-ui="dialog"
++          data-name="player-details"
++          overlayClass="bg-black/25"
++          title={itemTitle(item)}
++          description={subtitle}
++          contentClass={TV_PLAYER_PANEL}
++          headerClass="shrink-0 px-4 pe-12 pt-4 text-start"
++        >
++          <p
++            tabIndex={0}
++            className="min-h-0 overflow-y-auto px-4 pb-4 pt-2 text-sm text-gray-300"
++          >
++            {item.Overview}
++          </p>
++        </Modal>
++      )}
++
+       {listsEpisodes && (
+         <EpisodesSheet
+           item={item}
+diff --git a/packages/web/src/features/player/episodes.tsx b/packages/web/src/features/player/episodes.tsx
+--- a/packages/web/src/features/player/episodes.tsx
++++ b/packages/web/src/features/player/episodes.tsx
+@@ -2,6 +2,9 @@
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+ import { LuLoaderCircle } from 'react-icons/lu';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { Modal } from '@aiostreams/ui/modal';
++import { TV_PLAYER_PANEL } from './panel-layout';
+ import { Drawer } from '@aiostreams/ui/drawer';
+ import { Skeleton } from '@aiostreams/ui/skeleton';
+ import { cn } from '@aiostreams/ui/core/styling';
+@@ -57,8 +60,10 @@
+   }, [open, playing]);
+ 
+   const shownSeasons = seasons.data?.Items ?? [];
++  const compact = appleTv();
++  const Panel = compact ? Modal : Drawer;
+   return (
+-    <Drawer
++    <Panel
+       data-ui="dialog"
+       data-name="episodes"
+       open={open}
+@@ -70,9 +75,11 @@
+       onCloseAutoFocus={restoreFocus}
+       title={t`Episodes`}
+       headerClass="sr-only"
+-      side="right"
+-      size="md"
+-      contentClass="flex flex-col gap-0 overflow-hidden p-0"
++      overlayClass={compact ? 'bg-black/25' : undefined}
++      {...(!compact && { side: 'right', size: 'md' })}
++      contentClass={
++        compact ? TV_PLAYER_PANEL : 'flex flex-col gap-0 overflow-hidden p-0'
++      }
+       closeClass="end-2 top-[calc(0.75rem+env(safe-area-inset-top))]"
+     >
+       <div
+@@ -128,6 +135,7 @@
+               key={episode.Id}
+               episode={episode}
+               current={episode.Id === item.Id}
++              compact={compact}
+               loading={loadingId === episode.Id}
+               onPick={() =>
+                 episode.Id === item.Id
+@@ -138,18 +146,20 @@
+           ))}
+         </div>
+       )}
+-    </Drawer>
++    </Panel>
+   );
+ }
+ 
+ function EpisodeRow({
+   episode,
+   current,
++  compact,
+   loading,
+   onPick,
+ }: {
+   episode: BaseItemDto;
+   current: boolean;
++  compact: boolean;
+   loading: boolean;
+   onPick(): void;
+ }) {
+@@ -169,13 +179,15 @@
+         current && 'bg-white/10'
+       )}
+     >
+-      <EpisodeThumb
+-        episode={episode}
+-        playable={!unavailable && !current}
+-        watched={!!episode.UserData?.Played}
+-        className="w-32 flex-none rounded-lg sm:w-36"
+-        numberClass="text-2xl"
+-      />
++      {!compact && (
++        <EpisodeThumb
++          episode={episode}
++          playable={!unavailable && !current}
++          watched={!!episode.UserData?.Played}
++          className="w-32 flex-none rounded-lg sm:w-36"
++          numberClass="text-2xl"
++        />
++      )}
+       <div className="min-w-0 flex-1 py-0.5">
+         <p
+           data-ui="episode-title"
+diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
+--- a/packages/web/src/features/player/options.tsx
++++ b/packages/web/src/features/player/options.tsx
+@@ -1,6 +1,8 @@
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { plural, t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
++import { TV_PLAYER_MENU, TV_PLAYER_TRIGGER } from './panel-layout';
+ import {
+   LuActivity,
+   LuAudioLines,
+@@ -130,6 +132,7 @@
+     else if (left.current) rows.current.get(left.current)?.focus();
+   }, [pageName]);
+   const page = pages.find((p) => p.name === pageName);
++  const tvPicker = appleTv() && (name === 'audio' || name === 'subtitles');
+   const item = (option: Track, ref?: React.Ref<HTMLDivElement>) => (
+     <DropdownMenuItem
+       key={option.id}
+@@ -176,10 +179,19 @@
+         const at = document.activeElement;
+         if (at && at !== document.body) e.preventDefault();
+       }}
+-      className="flex max-h-[60vh] min-w-[12rem] max-w-[min(22rem,90vw)] flex-col bg-gray-950/95"
++      className={
++        tvPicker
++          ? TV_PLAYER_MENU
++          : 'flex max-h-[60vh] min-w-[12rem] max-w-[min(22rem,90vw)] flex-col bg-gray-950/95'
++      }
+       trigger={
+-        <ControlButton name={name} label={label}>
++        <ControlButton
++          name={name}
++          label={label}
++          className={tvPicker ? TV_PLAYER_TRIGGER : undefined}
++        >
+           {icon}
++          {tvPicker && <span>{label}</span>}
+         </ControlButton>
+       }
+     >
+@@ -621,7 +633,12 @@
+     return () => reportMenu.current(false);
+   }, [anyOpen, reportMenu]);
+   return (
+-    <div className="ms-auto flex items-center sm:gap-1">
++    <div
++      className={cn(
++        'ms-auto flex items-center sm:gap-1',
++        appleTv() && 'flex-wrap justify-end'
++      )}
++    >
+       {onPlaylist && (
+         <ControlButton name="playlist" label={t`Playlist`} onClick={onPlaylist}>
+           <LuListVideo />
+@@ -633,8 +650,14 @@
+         </ControlButton>
+       )}
+       {onEpisodes && (
+-        <ControlButton name="episodes" label={t`Episodes`} onClick={onEpisodes}>
++        <ControlButton
++          name="episodes"
++          label={t`Episodes`}
++          onClick={onEpisodes}
++          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
++        >
+           <LuGalleryVerticalEnd />
++          {appleTv() && <Trans>Episodes</Trans>}
+         </ControlButton>
+       )}
+       {onChapters && (
+@@ -643,8 +666,14 @@
+         </ControlButton>
+       )}
+       {onVersions && (
+-        <ControlButton name="versions" label={t`Versions`} onClick={onVersions}>
++        <ControlButton
++          name="versions"
++          label={t`Versions`}
++          onClick={onVersions}
++          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
++        >
+           <LuLayers />
++          {appleTv() && <Trans>Versions</Trans>}
+         </ControlButton>
+       )}
+       {(player.audioTracks.length > 1 || player.sound) && (
+@@ -804,16 +833,18 @@
+         >
+           <LuActivity />
+         </ControlButton>
+-      ) : player.stats && (
+-        <Menu
+-          name="statistics"
+-          label={t`Statistics`}
+-          icon={<LuActivity />}
+-          options={[{ id: '', label: t`Off` }, ...player.stats.pages]}
+-          value={player.stats.page}
+-          onSelect={player.stats.show}
+-          {...menuState('statistics')}
+-        />
++      ) : (
++        player.stats && (
++          <Menu
++            name="statistics"
++            label={t`Statistics`}
++            icon={<LuActivity />}
++            options={[{ id: '', label: t`Off` }, ...player.stats.pages]}
++            value={player.stats.page}
++            onSelect={player.stats.show}
++            {...menuState('statistics')}
++          />
++        )
+       )}
+       {player.togglePictureInPicture && !tv && (
+         <ControlButton
+diff --git a/packages/web/src/features/versions/version-list.tsx b/packages/web/src/features/versions/version-list.tsx
+--- a/packages/web/src/features/versions/version-list.tsx
++++ b/packages/web/src/features/versions/version-list.tsx
+@@ -212,13 +212,13 @@
+       },
+       // eslint-disable-next-line lingui/no-unlocalized-strings -- a root margin
+       {
+-        root: details ? list.closest('[data-stream-details]') : list,
++        root: list,
+         rootMargin: '0px 0px 150% 0px',
+       }
+     );
+     observer.observe(end);
+     return () => observer.disconnect();
+-  }, [partial, limit, pageKey, details]);
++  }, [partial, limit, pageKey]);
+ 
+   const start = (source: SourceInfo) => {
+     if (download) {
+@@ -248,9 +248,7 @@
+ 
+   const found = sources.length;
+   const count = info.data
+-    ? details
+-      ? plural(found, { one: '# stream', other: '# streams' })
+-      : plural(found, { one: '# version', other: '# versions' })
++    ? plural(found, { one: '# version', other: '# versions' })
+     : t`Finding versions`;
+   const filterHint = info.data
+     ? plural(found, {
+@@ -425,11 +423,7 @@
+           )}
+         >
+           <div className="flex flex-wrap items-center gap-2">
+-            {details && (
+-              <h2 className="text-lg font-semibold">
+-                <Trans>Streams</Trans>
+-              </h2>
+-            )}
++            {details && <h2 className="text-lg font-semibold">Streams</h2>}
+             <p
+               data-ui="versions-count"
+               className="me-auto text-sm text-[--muted]"
+@@ -473,10 +467,10 @@
+         data-ui="versions-list"
+         data-nav-group
+         className={cn(
+-          'relative z-[1] min-h-0 space-y-2',
++          'relative z-[1] min-h-0 flex-1 space-y-2 overflow-y-auto',
+           details
+             ? 'px-1 pb-1'
+-            : 'flex-1 overflow-y-auto border-t border-white/5 px-3 pb-5 pt-3 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]',
++            : 'border-t border-white/5 px-3 pb-5 pt-3 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]',
+           !compact && !details && 'sm:px-5',
+           info.isLoading && !details && 'overflow-hidden'
+         )}
+@@ -520,10 +514,27 @@
+           </p>
+         )}
+ 
+-        {rows.map((source) => {
++        {rows.map((source, index) => {
+           if (isNotice(source))
+             return <Notice key={source.Id} notice={source} />;
+           const link = directUrl(client, item.Id!, source);
++          const name = source.aiostreams?.name || source.Name || '';
++          const opaque =
++            name === source.Id ||
++            /^[0-9a-f]{16,}$/i.test(name) ||
++            /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name);
++          const video = source.MediaStreams?.find(
++            (stream) => stream.Type === 'Video'
++          );
++          const format =
++            video &&
++            [video.Height && `${video.Height}p`, video.Codec?.toUpperCase()]
++              .filter(Boolean)
++              .join(' · ');
++          const displayName =
++            currentHost().tv && (!name || opaque)
++              ? format || `${t`Versions`} · ${index + 1}`
++              : name;
+           const actions = [
+             ...(!download && mayDownload && downloadable(source)
+               ? [
+@@ -561,7 +572,10 @@
+               data-playing={source.Id === request.playing || undefined}
+               data-cached={source.aiostreams?.cached || undefined}
+               className={cn(
+-                'group/version relative flex items-start rounded-xl border border-white/5 bg-white/[0.03] transition-colors [contain-intrinsic-size:auto_7rem] [content-visibility:auto] hover:border-white/10 hover:bg-white/[0.06]',
++                'group/version relative flex items-start rounded-xl border border-white/5 bg-white/[0.03] transition-colors hover:border-white/10 hover:bg-white/[0.06]',
++                !details &&
++                  !(compact && currentHost().tv) &&
++                  '[contain-intrinsic-size:auto_7rem] [content-visibility:auto]',
+                 details &&
+                   'focus-within:border-violet-300 focus-within:bg-violet-400/15'
+               )}
+@@ -611,7 +625,7 @@
+                       !compact && 'sm:text-base'
+                     )}
+                   >
+-                    {source.aiostreams?.name || source.Name}
++                    {displayName}
+                   </span>
+                   {source.aiostreams?.description && (
+                     <span
+diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
+--- a/packages/web/src/features/versions/version-picker.tsx
++++ b/packages/web/src/features/versions/version-picker.tsx
+@@ -30,6 +30,7 @@
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { posterUrl } from '@/lib/artwork/urls';
+ import { CachedImage } from '@/components/cached-image';
++import { Overview } from '@/components/media/overview';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useRestoreFocus } from '@/lib/input';
+ import {
+@@ -47,6 +48,7 @@
+ import { type Unaired, UnairedQuestion } from './unaired-question';
+ import { ExternalPrompt } from './external-prompt';
+ import { useArtBackground } from '@/lib/artwork/background';
++import { TV_PLAYER_PANEL } from '@/features/player/panel-layout';
+ import { ArtWash } from '@/components/shell/art-wash';
+ 
+ interface PickerValue {
+@@ -351,9 +353,9 @@
+   const short = useMediaQuery('(max-height: 500px)');
+   const touch = useMediaQuery('(pointer: coarse)') && !currentHost().tv;
+   // Keep the presentation while the dialog closes.
+-  const [layout, setLayout] = React.useState<'modal' | 'sheet' | 'details'>(
+-    'modal'
+-  );
++  const [layout, setLayout] = React.useState<
++    'modal' | 'sheet' | 'details' | 'player'
++  >('modal');
+   const nextLayout =
+     appleTv() &&
+     item &&
+@@ -361,12 +363,15 @@
+     !request?.playing &&
+     !request?.download
+       ? 'details'
+-      : request?.playing || short
+-        ? 'sheet'
+-        : 'modal';
++      : request?.playing && appleTv()
++        ? 'player'
++        : request?.playing || short
++          ? 'sheet'
++          : 'modal';
+   if (request && layout !== nextLayout) setLayout(nextLayout);
+   const sheet = layout === 'sheet';
+   const details = layout === 'details';
++  const inPlayer = layout === 'player';
+   const poster =
+     details && item ? posterUrl(client, item, { maxWidth: 480 }) : null;
+   const hasSummary = !!(poster || item?.Overview);
+@@ -388,7 +393,7 @@
+     <Versions
+       key={request.item.Id}
+       request={request}
+-      compact={sheet}
++      compact={sheet || inPlayer}
+       details={details}
+       onDone={() => setRequest(null)}
+       onExternal={() => {
+@@ -422,12 +427,15 @@
+           data-ui="dialog"
+           data-name="versions"
+           data-stream-details={details || undefined}
++          overlayClass={inPlayer ? 'bg-black/25' : undefined}
+           open={open}
+           onOpenChange={(open) => !open && setRequest(null)}
+           onOpenAutoFocus={touch ? focusSelf : undefined}
+           onCloseAutoFocus={restoreFocus}
+           title={
+-            details ? (
++            inPlayer ? (
++              t`Versions`
++            ) : details ? (
+               <>
+                 {series && series !== detailTitle && (
+                   <span className="mb-1 block text-base font-medium text-violet-200">
+@@ -441,11 +449,13 @@
+             ) : undefined
+           }
+           description={
+-            details
+-              ? detailMetadata || undefined
+-              : item?.Type === 'Episode'
+-                ? itemSubtitle(item)
+-                : item?.ProductionYear || undefined
++            inPlayer
++              ? undefined
++              : details
++                ? detailMetadata || undefined
++                : item?.Type === 'Episode'
++                  ? itemSubtitle(item)
++                  : item?.ProductionYear || undefined
+           }
+           titleClass={
+             details
+@@ -454,50 +464,53 @@
+           }
+           contentClass={
+             details
+-              ? 'isolate !absolute !inset-0 flex h-[100dvh] w-full !max-w-none flex-col gap-0 overflow-x-hidden overflow-y-auto !rounded-none !border-0 bg-[radial-gradient(ellipse_at_top_right,#193b3b,#171c27_36%,#101117_73%)] p-0 text-white'
+-              : 'isolate flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0 max-md:h-[100dvh] max-md:rounded-none max-md:border-0 md:max-h-[85vh]'
++              ? 'isolate !absolute !inset-0 flex h-[100dvh] w-full !max-w-none flex-col gap-0 overflow-hidden !rounded-none !border-0 bg-[radial-gradient(ellipse_at_top_right,#193b3b,#171c27_36%,#101117_73%)] p-0 text-white'
++              : inPlayer
++                ? TV_PLAYER_PANEL
++                : 'isolate flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0 max-md:h-[100dvh] max-md:rounded-none max-md:border-0 md:max-h-[85vh]'
+           }
+           headerClass={
+             details
+               ? 'shrink-0 px-[clamp(1rem,5vw,5rem)] pb-[clamp(1rem,3vh,2.25rem)] pt-[max(clamp(1.25rem,5vh,3.5rem),env(safe-area-inset-top))] !text-start pe-[max(4rem,env(safe-area-inset-right))]'
+-              : 'relative z-[1] px-4 pb-3 pe-14 pt-5 text-start max-md:pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5 sm:pe-14'
++              : inPlayer
++                ? 'shrink-0 px-4 pb-2 pe-12 pt-3 text-start'
++                : 'relative z-[1] px-4 pb-3 pe-14 pt-5 text-start max-md:pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5 sm:pe-14'
+           }
+           closeClass="z-[2] max-md:top-[calc(1rem+env(safe-area-inset-top))]"
+         >
+           {details && item ? (
+             <div
+               className={cn(
+-                'grid min-w-0 shrink-0 gap-[clamp(1rem,4vw,3.5rem)] px-[clamp(1rem,5vw,5rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))]',
++                'grid min-h-0 min-w-0 flex-1 grid-rows-[1fr] gap-[clamp(0.75rem,3vw,3rem)] px-[clamp(1rem,5vw,5rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+                 hasSummary &&
+-                  'min-[700px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]'
++                  'grid-rows-[auto_minmax(0,1fr)] min-[700px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] min-[700px]:grid-rows-[minmax(0,1fr)]'
+               )}
+             >
+-              <section data-nav-start className="min-w-0">
++              <section data-nav-start className="flex min-h-0 min-w-0 flex-col">
+                 {versions}
+               </section>
+               {hasSummary && (
+-                <aside className="row-start-1 grid min-w-0 content-start items-center gap-4 min-[420px]:grid-cols-[auto_minmax(0,1fr)] min-[700px]:col-start-2 min-[700px]:grid-cols-1 min-[700px]:justify-items-center">
++                <aside className="row-start-1 grid min-h-0 min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-3 min-[700px]:col-start-2 min-[700px]:grid-cols-1 min-[700px]:justify-items-center">
+                   {poster && (
+                     <CachedImage
+                       src={poster}
+                       alt={series || detailTitle || ''}
+-                      className="aspect-[2/3] w-[clamp(5rem,21vw,14rem)] max-w-full rounded-xl object-contain"
++                      className="aspect-[2/3] max-h-[23dvh] w-[clamp(4rem,17vw,14rem)] max-w-full rounded-xl object-contain min-[700px]:max-h-[41dvh]"
+                     />
+                   )}
+-                  {item.Overview && (
+-                    <p
+-                      tabIndex={0}
+-                      className="max-w-[38ch] rounded-sm text-sm text-gray-300 [overflow-wrap:anywhere]"
+-                    >
+-                      {item.Overview}
+-                    </p>
+-                  )}
++                  <Overview
++                    title={detailTitle || itemTitle(item)}
++                    overview={item.Overview}
++                    image={[]}
++                    clampClass="max-h-[4lh] min-[700px]:max-h-[6lh]"
++                    className="max-w-[38ch] text-sm text-gray-300 [overflow-wrap:anywhere]"
++                  />
+                 </aside>
+               )}
+             </div>
+           ) : (
+             <>
+-              {wash && <ArtWash className="-z-10" />}
++              {wash && !inPlayer && <ArtWash className="-z-10" />}
+               {versions}
+             </>
+           )}
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -105,10 +105,11 @@
+   /* eslint-enable lingui/no-unlocalized-strings */
+ }
+ 
+-export function useResume() {
++export function useResume({ enabled = true } = {}) {
+   const { client, user } = useSession();
+   return useQuery({
+     queryKey: [...useKey(), 'resume'],
++    enabled,
+     meta: { cache: 'home' },
+     queryFn: () =>
+       client.get<BaseItemDtoQueryResult>('/UserItems/Resume', {
+diff --git a/packages/web/src/features/player/panel-layout.ts b/packages/web/src/features/player/panel-layout.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/web/src/features/player/panel-layout.ts
+@@ -0,0 +1,7 @@
++/** The four Apple TV playback pickers share the same compact surface. */
++export const TV_PLAYER_MENU =
++  'flex max-h-[min(45dvh,23rem)] w-[min(23rem,calc(100vw-2rem))] min-w-0 flex-col overflow-hidden rounded-2xl border-white/15 bg-gray-950/95';
++
++export const TV_PLAYER_PANEL = `!absolute !end-[max(1rem,env(safe-area-inset-right))] !bottom-[clamp(5rem,16dvh,9rem)] !grid-cols-none !max-w-none !gap-0 !p-0 ${TV_PLAYER_MENU}`;
++
++export const TV_PLAYER_TRIGGER = 'w-auto min-w-0 gap-1.5 px-2 text-xs sm:px-3';

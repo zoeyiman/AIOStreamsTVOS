@@ -499,69 +499,34 @@ final class MainViewController: UIViewController, RemoteReceiver {
         return UIColor(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
     }
 
-    /// The page's colour, and the wash: the page's copy, or the one drawn here beneath it (WashStage).
-    private func keyboardLook(_ message: Message) -> KeyboardLook {
-        var look = KeyboardLook(background: message.text("background"), wash: message.text("wash"))
-        if look.wash == nil, !wash.view.isHidden { look.wash = wash.image }
-        return look
-    }
-
-    /**
-     * tvOS has no keyboard for a web page, so a field the page asks for opens
-     * the system's search keyboard over the page, with dictation, typing
-     * straight into the field: a password as dots, a PIN on the number keys.
-     * Its return key, where it has one, sends the field's form.
-     */
+    /// Shows the same native tvOS entry sheet for login, search, and other text fields.
     private func showKeyboard(_ message: Message) {
         guard presentedViewController == nil else { return }
         let secure = message.flag("secure") == true
         let numeric = message.flag("numeric") == true
+        let search = message.flag("search") == true
         let type: UIKeyboardType = numeric ? .numberPad
             : message.flag("email") == true ? .emailAddress
             : message.flag("url") == true ? .URL : .default
-        let onChange: (String) -> Void = { [weak self] text in
-            guard let self else { return }
-            self.callTV("input(\(self.jsString(text)))")
-        }
-        // Standard fields use tvOS text entry. Search keeps its results visible while typing.
-        if secure || numeric || message.flag("search") != true {
-            let field = FieldKeyboard(
-                text: message.text("value") ?? "",
-                prompt: message.text("label") ?? "",
-                keyboardType: type,
-                secure: secure,
-                onChange: onChange,
-                onClose: { [weak self] submit in
-                    guard let self else { return }
-                    self.callTV("done(\(submit))")
-                    self.web?.focusPage()
-                }
-            )
-            present(field, animated: true)
-            return
-        }
-        let keyboard = SearchKeyboard(
+        let field = FieldKeyboard(
             text: message.text("value") ?? "",
             prompt: message.text("label") ?? "",
-            look: keyboardLook(message),
             keyboardType: type,
-            onResultsFrame: { [weak self] frame in
-                self?.callTV("searchKeyboardFrame(\(frame.minX), \(frame.minY), \(frame.maxX))")
+            secure: secure,
+            returnKey: search ? .search : .done,
+            onChange: { [weak self] text in
+                guard let self else { return }
+                self.callTV("input(\(self.jsString(text)))")
             },
-            onChange: onChange,
             onClose: { [weak self] submit in
                 guard let self else { return }
-                self.keyboard = nil
                 self.callTV("done(\(submit))")
                 self.web?.focusPage()
             }
         )
-        self.keyboard = keyboard
-        present(keyboard.controller, animated: true)
+        present(field, animated: true)
     }
 
-    /// The keyboard open over the page, kept until it closes.
-    private var keyboard: SearchKeyboard?
     /// The page's language as it last said (`tvos-language`), for the app's own screens.
     private var pageLanguage = "en-GB"
 
@@ -612,7 +577,7 @@ final class MainViewController: UIViewController, RemoteReceiver {
     private func receive(_ message: Message) {
         guard let type = message.text("type") else { return }
         // Before the player shows its picture, or after it stops, so the stage knows a trailer's ended.
-        if type == "player-load" { stage.loading() }
+        if type == "player-load" { stage.loading(trailer: message.flag("trailer") == true) }
         if type == "player-stop" { stage.stopped() }
         if player?.handle(type, message) == true {
             // A load, a stop or a new item may show or hide the player's picture-in-picture button.
@@ -753,6 +718,9 @@ final class MainViewController: UIViewController, RemoteReceiver {
             MemoryLog.pageStats(message)
 
         case "tvos-page-moved":
+            if message.text("to") == "/" {
+                stage.leaveTrailer()
+            }
             MemoryLog.pageMoved(from: message.text("from") ?? "?", to: message.text("to") ?? "?")
             collectAfterMoves()
         default:

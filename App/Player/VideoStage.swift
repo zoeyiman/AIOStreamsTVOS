@@ -87,6 +87,7 @@ final class VideoStage {
     private var animator: UIViewPropertyAnimator?
     /// The video was last in a box the page gave: a trailer behind the page or in a card, or the docked preview.
     private var boxedLast = false
+    private var trailerLast = false
     /// That video stopped, and no video has loaded since.
     private var afterTrailer = false
 
@@ -112,16 +113,14 @@ final class VideoStage {
     /// The page's `player-frame`; nil fills the screen again.
     func place(_ next: VideoFrame?) {
         guard next != frame else { return }
-        if next != nil {
-            boxedLast = true
-            afterTrailer = false
-        }
+        if next != nil { boxedLast = true }
         frame = next
         refresh(animated: next?.animate == true)
     }
 
     /// A video loads (`player-load`): the stage shows it again after a trailer's ended.
-    func loading() {
+    func loading(trailer: Bool) {
+        trailerLast = trailer
         boxedLast = frame != nil
         guard afterTrailer else { return }
         afterTrailer = false
@@ -131,11 +130,15 @@ final class VideoStage {
     /// The video stopped (`player-stop`). A boxed one ended: its last picture, or the black before one,
     /// would fill the screen as its box goes, until the next video loads. Over the app's backdrop and
     /// wash, which nothing hides then: after a trailer in a card, every title page's art was drawn
-    /// beneath it, and none showed. A trailer opened over the whole window plays on, unstopped.
+    /// beneath it, and none showed. A full-screen trailer's last frame is hidden too.
     func stopped() {
-        guard boxedLast, !afterTrailer else { return }
+        guard (boxedLast || trailerLast), !afterTrailer else { return }
         afterTrailer = true
         refresh()
+    }
+
+    func leaveTrailer() {
+        if trailerLast { stopped() }
     }
 
     private static func behindPage(_ frame: VideoFrame) -> Bool { frame.hidden && frame.clip != nil }

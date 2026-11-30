@@ -16,8 +16,6 @@ final class WashStage {
     let view = UIView()
     /// Tells the page a wash is drawn, or couldn't be, so it draws its own.
     var reply: (Message) -> Void = { _ in }
-    /// The wash shown, for the keyboard's box to be drawn the same (SearchKeyboard's `KeyboardLook`).
-    private(set) var image: UIImage?
 
     private var shown: UIImageView?
     private var owner: Int?
@@ -97,7 +95,6 @@ final class WashStage {
         holdEnd = nil
         owner = nil
         src = nil
-        image = nil
         view.isHidden = true
         shown?.removeFromSuperview()
         shown = nil
@@ -108,7 +105,6 @@ final class WashStage {
     }
 
     private func show(_ image: UIImage) {
-        self.image = image
         view.isHidden = false
         let next = UIImageView(image: image)
         next.frame = view.bounds
