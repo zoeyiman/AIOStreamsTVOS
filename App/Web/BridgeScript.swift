@@ -1268,9 +1268,45 @@ enum BridgeScript {
     if (leftFrom && !document.activeElement?.closest?.(NAV_SIDE)) leftFrom = null;
   });
 
+  const isSearchField = (el) =>
+    el.type === 'search' ||
+    el.enterKeyHint === 'search' ||
+    el.getAttribute('role') === 'searchbox' ||
+    !!el.closest('[data-ui="search-input"], [data-ui="settings-search"]') ||
+    listField(el);
+
+  // Leave the web results in the region tvOS gives its search results controller.
+  const searchKeyboardLayout = document.createElement('style');
+  let searchKeyboardPage = null;
+  const clearSearchKeyboardLayout = () => {
+    searchKeyboardLayout.remove();
+    searchKeyboardPage?.removeAttribute('data-native-search-keyboard');
+    searchKeyboardPage = null;
+  };
+  const fitSearchToKeyboard = (left, top, right) => {
+    if (!editing?.isConnected || !isSearchField(editing)) return;
+    const page = editing.closest('[data-ui="page-body"]');
+    if (!page) return;
+    clearSearchKeyboardLayout();
+    const bounds = page.getBoundingClientRect();
+    const leftGap = Math.max(0, Math.round(left * innerWidth - bounds.left));
+    const rightGap = Math.max(0, Math.round(bounds.right - right * innerWidth));
+    const topGap = Math.max(0, Math.round(top * innerHeight - Math.max(0, bounds.top)));
+    searchKeyboardLayout.textContent = `
+      [data-native-search-keyboard] {
+        margin-left: ${leftGap}px;
+        margin-right: ${rightGap}px;
+        margin-top: ${topGap}px;
+      }`;
+    searchKeyboardPage = page;
+    page.setAttribute('data-native-search-keyboard', '');
+    document.head.appendChild(searchKeyboardLayout);
+  };
+
   /** The app's keyboard for `el`, typing into it as it goes (`input`), until it closes (`done`). */
   const openKeyboard = (el) => {
     editing = el;
+    const search = isSearchField(el);
     send({
       type: 'tvos-keyboard',
       value: el.value || '',
@@ -1279,6 +1315,7 @@ enum BridgeScript {
         el.placeholder ||
         el.labels?.[0]?.textContent?.trim() ||
         '',
+      search,
       secure: el.type === 'password',
       email: el.type === 'email',
       numeric:
@@ -1286,8 +1323,8 @@ enum BridgeScript {
         el.inputMode === 'decimal' ||
         el.type === 'number' ||
         el.type === 'tel',
-      url: el.type === 'url' || el.inputMode === 'url',
-      ...keyboardLook(),
+      url: el.type === 'url' || el.inputMode === 'url' || el.autocomplete === 'url',
+      ...(search ? keyboardLook() : {}),
     });
   };
 
@@ -1709,10 +1746,12 @@ enum BridgeScript {
         const el = editing;
         if (el && el.isConnected) setValue(el, value);
       },
+      searchKeyboardFrame: fitSearchToKeyboard,
       /** The app's keyboard closed; with `submit`, the field's form is sent. */
       done(submit) {
         const el = editing;
         editing = null;
+        clearSearchKeyboardLayout();
         // The key that opened the keyboard was let go over it, out of the page's sight.
         swallowed = null;
         if (!el || !el.isConnected) return;
@@ -1720,6 +1759,10 @@ enum BridgeScript {
         el.focus();
         // After React has taken the new value.
         const form = el.form;
+        if (submit && el.autocomplete === 'username') {
+          form?.querySelector('input[type="password"]:not([disabled])')?.focus();
+          return;
+        }
         if (submit && form)
           setTimeout(() => {
             if (form.requestSubmit) form.requestSubmit();

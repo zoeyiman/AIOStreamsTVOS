@@ -1,0 +1,350 @@
+diff --git a/packages/web/src/app/item/_components/header.tsx b/packages/web/src/app/item/_components/header.tsx
+index 9beeb53..8fc1584 100644
+--- a/packages/web/src/app/item/_components/header.tsx
++++ b/packages/web/src/app/item/_components/header.tsx
+@@ -12,6 +12,7 @@ import { Tooltip } from '@aiostreams/ui/tooltip';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
+ import { currentHost } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { useSession } from '@/lib/jellyfin/session';
+ import {
+   useEpisodes,
+@@ -354,6 +355,17 @@ export function Header({
+               )}
+             </div>
+           )}
++          {appleTv() && target && (
++            <Button
++              data-ui="item-action"
++              data-name="streams"
++              intent="gray-subtle"
++              className="rounded-full"
++              onClick={() => picker.open(target, { startMs: resumeMs })}
++            >
++              <Trans>Streams</Trans>
++            </Button>
++          )}
+           {!labelled && (
+             <SecondaryActions
+               item={item}
+diff --git a/packages/web/src/features/versions/version-list.tsx b/packages/web/src/features/versions/version-list.tsx
+index a5b2a96..7f884b0 100644
+--- a/packages/web/src/features/versions/version-list.tsx
++++ b/packages/web/src/features/versions/version-list.tsx
+@@ -85,12 +85,14 @@ export function Versions({
+   onDone,
+   onExternal,
+   compact,
++  details = false,
+ }: {
+   request: Request;
+   onDone: () => void;
+   onExternal: () => void;
+   /** In a narrow sheet, however wide the screen. */
+   compact: boolean;
++  details?: boolean;
+ }) {
+   const { client } = useSession();
+   const { item } = request;
+@@ -209,11 +211,14 @@ export function Versions({
+           setPaged({ key: pageKey, limit: limit + PAGE });
+       },
+       // eslint-disable-next-line lingui/no-unlocalized-strings -- a root margin
+-      { root: list, rootMargin: '0px 0px 150% 0px' }
++      {
++        root: details ? list.closest('[data-stream-details]') : list,
++        rootMargin: '0px 0px 150% 0px',
++      }
+     );
+     observer.observe(end);
+     return () => observer.disconnect();
+-  }, [partial, limit, pageKey]);
++  }, [partial, limit, pageKey, details]);
+ 
+   const start = (source: SourceInfo) => {
+     if (download) {
+@@ -243,7 +248,9 @@ export function Versions({
+ 
+   const found = sources.length;
+   const count = info.data
+-    ? plural(found, { one: '# version', other: '# versions' })
++    ? details
++      ? plural(found, { one: '# stream', other: '# streams' })
++      : plural(found, { one: '# version', other: '# versions' })
+     : t`Finding versions`;
+   const filterHint = info.data
+     ? plural(found, {
+@@ -330,12 +337,20 @@ export function Versions({
+   const resumeToggle = request.startMs > 0 && !request.playing && (
+     <div
+       data-ui="versions-start"
+-      className="grid grid-cols-2 gap-1 rounded-full bg-black/40 p-1"
++      className={cn(
++        'grid gap-1 rounded-full bg-black/40 p-1',
++        details
++          ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]'
++          : 'grid-cols-2'
++      )}
+     >
+       <Button
+         size="sm"
+         intent={startMs ? 'white' : 'gray-basic'}
+-        className="rounded-full"
++        className={cn(
++          'rounded-full',
++          details && 'h-auto min-h-8 whitespace-normal py-1'
++        )}
+         onClick={() => setStartMs(request.startMs)}
+       >
+         <Trans>Resume from {resumeAt}</Trans>
+@@ -343,7 +358,10 @@ export function Versions({
+       <Button
+         size="sm"
+         intent={startMs ? 'gray-basic' : 'white'}
+-        className="rounded-full"
++        className={cn(
++          'rounded-full',
++          details && 'h-auto min-h-8 whitespace-normal py-1'
++        )}
+         onClick={() => setStartMs(0)}
+       >
+         <Trans>From the start</Trans>
+@@ -353,7 +371,7 @@ export function Versions({
+ 
+   return (
+     <>
+-      {art && !compact && (
++      {art && !compact && !details && (
+         <div
+           aria-hidden
+           data-ui="versions-banner"
+@@ -401,9 +419,17 @@ export function Versions({
+       ) : (
+         <div
+           data-ui="versions-header"
+-          className="relative z-[1] space-y-3 px-4 pb-3 sm:px-5"
++          className={cn(
++            'relative z-[1] space-y-3 pb-3',
++            !details && 'px-4 sm:px-5'
++          )}
+         >
+           <div className="flex flex-wrap items-center gap-2">
++            {details && (
++              <h2 className="text-lg font-semibold">
++                <Trans>Streams</Trans>
++              </h2>
++            )}
+             <p
+               data-ui="versions-count"
+               className="me-auto text-sm text-[--muted]"
+@@ -447,9 +473,12 @@ export function Versions({
+         data-ui="versions-list"
+         data-nav-group
+         className={cn(
+-          'relative z-[1] min-h-0 flex-1 space-y-2 overflow-y-auto border-t border-white/5 px-3 pb-5 pt-3 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]',
+-          !compact && 'sm:px-5',
+-          info.isLoading && 'overflow-hidden'
++          'relative z-[1] min-h-0 space-y-2',
++          details
++            ? 'px-1 pb-1'
++            : 'flex-1 overflow-y-auto border-t border-white/5 px-3 pb-5 pt-3 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]',
++          !compact && !details && 'sm:px-5',
++          info.isLoading && !details && 'overflow-hidden'
+         )}
+       >
+         {/* A phone's picker fills the screen, so it takes more to fill it. */}
+@@ -531,7 +560,11 @@ export function Versions({
+               data-ui="version"
+               data-playing={source.Id === request.playing || undefined}
+               data-cached={source.aiostreams?.cached || undefined}
+-              className="group/version relative flex items-start rounded-xl border border-white/5 bg-white/[0.03] transition-colors [contain-intrinsic-size:auto_7rem] [content-visibility:auto] hover:border-white/10 hover:bg-white/[0.06]"
++              className={cn(
++                'group/version relative flex items-start rounded-xl border border-white/5 bg-white/[0.03] transition-colors [contain-intrinsic-size:auto_7rem] [content-visibility:auto] hover:border-white/10 hover:bg-white/[0.06]',
++                details &&
++                  'focus-within:border-violet-300 focus-within:bg-violet-400/15'
++              )}
+             >
+               <button
+                 type="button"
+diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
+index 6c161cc..2bb9af1 100644
+--- a/packages/web/src/features/versions/version-picker.tsx
++++ b/packages/web/src/features/versions/version-picker.tsx
+@@ -27,8 +27,19 @@ import {
+ } from '@/lib/playback/sources';
+ import { usePlay } from '@/features/player/use-play';
+ import { currentHost } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { posterUrl } from '@/lib/artwork/urls';
++import { CachedImage } from '@/components/cached-image';
++import { cn } from '@aiostreams/ui/core/styling';
+ import { useRestoreFocus } from '@/lib/input';
+-import { airsLater, itemSubtitle, itemTitle, ticksToMs } from '@/lib/format';
++import {
++  airsLater,
++  duration,
++  episodeCode,
++  itemSubtitle,
++  itemTitle,
++  ticksToMs,
++} from '@/lib/format';
+ import { itemPath, navigate, to } from '@/lib/paths';
+ import { settings, useSetting } from '@/lib/settings';
+ import type { BaseItemDto, PlaybackInfoResponse } from '@/lib/jellyfin/types';
+@@ -163,7 +174,8 @@ export function VersionPickerProvider({
+   const addDownloads = useAddDownloads();
+   const downloaded = useFindDownloaded();
+   const [autoPick] = useSetting(settings.playback.autoPlayFirst);
+-  const { base } = useSession().client;
++  const { client } = useSession();
++  const { base } = client;
+   const latest = React.useRef({
+     straight,
+     queryClient,
+@@ -338,16 +350,46 @@ export function VersionPickerProvider({
+   // A sheet over the player, or where a short screen leaves a dialog no room.
+   const short = useMediaQuery('(max-height: 500px)');
+   const touch = useMediaQuery('(pointer: coarse)') && !currentHost().tv;
+-  // Kept while it closes, so it leaves the way it came.
+-  const [sheet, setSheet] = React.useState(false);
+-  const wantSheet = !!request?.playing || short;
+-  if (request && sheet !== wantSheet) setSheet(wantSheet);
++  // Keep the presentation while the dialog closes.
++  const [layout, setLayout] = React.useState<'modal' | 'sheet' | 'details'>(
++    'modal'
++  );
++  const nextLayout =
++    appleTv() &&
++    item &&
++    !isLive(item) &&
++    !request?.playing &&
++    !request?.download
++      ? 'details'
++      : request?.playing || short
++        ? 'sheet'
++        : 'modal';
++  if (request && layout !== nextLayout) setLayout(nextLayout);
++  const sheet = layout === 'sheet';
++  const details = layout === 'details';
++  const poster =
++    details && item ? posterUrl(client, item, { maxWidth: 480 }) : null;
++  const hasSummary = !!(poster || item?.Overview);
++  const series = item?.Type === 'Episode' ? item.SeriesName : undefined;
++  const detailTitle = item && (series ? item.Name || series : itemTitle(item));
++  const detailMetadata = item
++    ? [
++        item.Type === 'Episode'
++          ? episodeCode(item.ParentIndexNumber, item.IndexNumber)
++          : item.ProductionYear,
++        item.RunTimeTicks && duration(ticksToMs(item.RunTimeTicks)),
++        item.OfficialRating,
++      ]
++        .filter(Boolean)
++        .join(' · ')
++    : '';
+   const restoreFocus = useRestoreFocus(open);
+   const versions = request && (
+     <Versions
+       key={request.item.Id}
+       request={request}
+       compact={sheet}
++      details={details}
+       onDone={() => setRequest(null)}
+       onExternal={() => {
+         setExternal(request.item);
+@@ -379,22 +421,86 @@ export function VersionPickerProvider({
+         <Modal
+           data-ui="dialog"
+           data-name="versions"
++          data-stream-details={details || undefined}
+           open={open}
+           onOpenChange={(open) => !open && setRequest(null)}
+           onOpenAutoFocus={touch ? focusSelf : undefined}
+           onCloseAutoFocus={restoreFocus}
+-          title={item ? itemTitle(item) : undefined}
++          title={
++            details ? (
++              <>
++                {series && series !== detailTitle && (
++                  <span className="mb-1 block text-base font-medium text-violet-200">
++                    {series}
++                  </span>
++                )}
++                {detailTitle}
++              </>
++            ) : item ? (
++              itemTitle(item)
++            ) : undefined
++          }
+           description={
+-            item?.Type === 'Episode'
+-              ? itemSubtitle(item)
+-              : item?.ProductionYear || undefined
++            details
++              ? detailMetadata || undefined
++              : item?.Type === 'Episode'
++                ? itemSubtitle(item)
++                : item?.ProductionYear || undefined
++          }
++          titleClass={
++            details
++              ? 'text-[clamp(1.65rem,4vw,3.25rem)] leading-tight'
++              : undefined
++          }
++          contentClass={
++            details
++              ? 'isolate !absolute !inset-0 flex h-[100dvh] w-full !max-w-none flex-col gap-0 overflow-x-hidden overflow-y-auto !rounded-none !border-0 bg-[radial-gradient(ellipse_at_top_right,#193b3b,#171c27_36%,#101117_73%)] p-0 text-white'
++              : 'isolate flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0 max-md:h-[100dvh] max-md:rounded-none max-md:border-0 md:max-h-[85vh]'
++          }
++          headerClass={
++            details
++              ? 'shrink-0 px-[clamp(1rem,5vw,5rem)] pb-[clamp(1rem,3vh,2.25rem)] pt-[max(clamp(1.25rem,5vh,3.5rem),env(safe-area-inset-top))] !text-start pe-[max(4rem,env(safe-area-inset-right))]'
++              : 'relative z-[1] px-4 pb-3 pe-14 pt-5 text-start max-md:pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5 sm:pe-14'
+           }
+-          contentClass="isolate flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0 max-md:h-[100dvh] max-md:rounded-none max-md:border-0 md:max-h-[85vh]"
+-          headerClass="relative z-[1] px-4 pb-3 pe-14 pt-5 text-start max-md:pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5 sm:pe-14"
+           closeClass="z-[2] max-md:top-[calc(1rem+env(safe-area-inset-top))]"
+         >
+-          {wash && <ArtWash className="-z-10" />}
+-          {versions}
++          {details && item ? (
++            <div
++              className={cn(
++                'grid min-w-0 shrink-0 gap-[clamp(1rem,4vw,3.5rem)] px-[clamp(1rem,5vw,5rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))]',
++                hasSummary &&
++                  'min-[700px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]'
++              )}
++            >
++              <section data-nav-start className="min-w-0">
++                {versions}
++              </section>
++              {hasSummary && (
++                <aside className="row-start-1 grid min-w-0 content-start items-center gap-4 min-[420px]:grid-cols-[auto_minmax(0,1fr)] min-[700px]:col-start-2 min-[700px]:grid-cols-1 min-[700px]:justify-items-center">
++                  {poster && (
++                    <CachedImage
++                      src={poster}
++                      alt={series || detailTitle || ''}
++                      className="aspect-[2/3] w-[clamp(5rem,21vw,14rem)] max-w-full rounded-xl object-contain"
++                    />
++                  )}
++                  {item.Overview && (
++                    <p
++                      tabIndex={0}
++                      className="max-w-[38ch] rounded-sm text-sm text-gray-300 [overflow-wrap:anywhere]"
++                    >
++                      {item.Overview}
++                    </p>
++                  )}
++                </aside>
++              )}
++            </div>
++          ) : (
++            <>
++              {wash && <ArtWash className="-z-10" />}
++              {versions}
++            </>
++          )}
+         </Modal>
+       )}
+       <ExternalPrompt item={external} onClose={() => setExternal(null)} />

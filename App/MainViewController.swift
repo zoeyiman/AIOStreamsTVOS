@@ -523,9 +523,8 @@ final class MainViewController: UIViewController, RemoteReceiver {
             guard let self else { return }
             self.callTV("input(\(self.jsString(text)))")
         }
-        // A password or a PIN: tvOS's keyboard for a text field of the app's, which hides a password
-        // as dots and has the number keys for a PIN; Done sends the form, as it's the last thing asked.
-        if secure || numeric {
+        // Standard fields use tvOS text entry. Search keeps its results visible while typing.
+        if secure || numeric || message.flag("search") != true {
             let field = FieldKeyboard(
                 text: message.text("value") ?? "",
                 prompt: message.text("label") ?? "",
@@ -546,6 +545,9 @@ final class MainViewController: UIViewController, RemoteReceiver {
             prompt: message.text("label") ?? "",
             look: keyboardLook(message),
             keyboardType: type,
+            onResultsFrame: { [weak self] frame in
+                self?.callTV("searchKeyboardFrame(\(frame.minX), \(frame.minY), \(frame.maxX))")
+            },
             onChange: onChange,
             onClose: { [weak self] submit in
                 guard let self else { return }
@@ -793,15 +795,15 @@ final class MainViewController: UIViewController, RemoteReceiver {
     private func askTestVideo() {
         guard presentedViewController == nil else { return }
         var typed = UserDefaults.standard.string(forKey: Self.testURLKey) ?? ""
-        let keyboard = SearchKeyboard(
+        let field = FieldKeyboard(
             text: typed,
             prompt: "Test video: an http(s) link. Close to play it; clear it to cancel",
             keyboardType: .URL,
+            secure: false,
             returnKey: .go,
             onChange: { typed = $0 },
             onClose: { [weak self] _ in
                 guard let self else { return }
-                self.keyboard = nil
                 let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else {
                     self.web?.focusPage()
@@ -810,8 +812,7 @@ final class MainViewController: UIViewController, RemoteReceiver {
                 self.startTestVideo(text)
             }
         )
-        self.keyboard = keyboard
-        present(keyboard.controller, animated: true)
+        present(field, animated: true)
     }
 
     private func startTestVideo(_ url: String) {
