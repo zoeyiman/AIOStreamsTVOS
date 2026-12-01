@@ -1,0 +1,214 @@
+diff --git a/packages/web/src/app/settings/interface.tsx b/packages/web/src/app/settings/interface.tsx
+--- a/packages/web/src/app/settings/interface.tsx
++++ b/packages/web/src/app/settings/interface.tsx
+@@ -1,3 +1,4 @@
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { t } from '@lingui/core/macro';
+ import { Select } from '@aiostreams/ui/select';
+ import { dateFormat } from '@/lib/format';
+@@ -127,29 +128,31 @@
+           onValueChange={(value) => setRailShape(value as RailShape)}
+         />
+       )}
+-      {rail && railShape !== 'corner' && (
+-        <Select
+-          label={t`Page names`}
+-          help={
+-            tv
+-              ? t`Whether the rail names each page only while you're in it, or all the time.`
+-              : t`Whether the rail names each page under its icon.`
+-          }
+-          options={
+-            tv
+-              ? [
+-                  { value: 'auto', label: t`While you're in it` },
+-                  { value: 'always', label: t`Always` },
+-                ]
+-              : [
+-                  { value: 'auto', label: t`Shown` },
+-                  { value: 'never', label: t`Hidden` },
+-                ]
+-          }
+-          value={railNames}
+-          onValueChange={(value) => setRailNames(value as RailNames)}
+-        />
+-      )}
++      {rail &&
++        railShape !== 'corner' &&
++        !(appleTv() && railShape === 'docked') && (
++          <Select
++            label={t`Page names`}
++            help={
++              tv
++                ? t`Whether the rail names each page only while you're in it, or all the time.`
++                : t`Whether the rail names each page under its icon.`
++            }
++            options={
++              tv
++                ? [
++                    { value: 'auto', label: t`While you're in it` },
++                    { value: 'always', label: t`Always` },
++                  ]
++                : [
++                    { value: 'auto', label: t`Shown` },
++                    { value: 'never', label: t`Hidden` },
++                  ]
++            }
++            value={railNames}
++            onValueChange={(value) => setRailNames(value as RailNames)}
++          />
++        )}
+       {topTabs && (
+         <Select
+           label={t`Top bar`}
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -80,6 +80,7 @@
+ import { SidebarAccount } from './nav/account';
+ import { MobileNav } from './nav/mobile-nav';
+ import { TouchRail } from './nav/touch-rail';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { TvRail } from './nav/tv-rail';
+ import { CornerMenu } from './nav/corner-menu';
+ import { TOP_BAR_HEIGHT, TopTabs } from './nav/top-tabs';
+@@ -189,10 +190,18 @@
+   const shape = nav === 'rail' || nav === 'tv-rail' ? railShape : undefined;
+   const side = nav === 'sidebar' || shape === 'docked';
+   const named =
+-    nav === 'tv-rail' ? railNames === 'always' : railNames !== 'never';
++    nav === 'tv-rail'
++      ? railNames === 'always' || (appleTv() && shape === 'docked')
++      : railNames !== 'never';
+   React.useEffect(() => {
+     document.documentElement.dataset.nav = nav;
+   }, [nav]);
++  React.useLayoutEffect(() => {
++    if (!appleTv()) return;
++    const root = document.documentElement;
++    root.setAttribute('data-apple-tv', '');
++    return () => root.removeAttribute('data-apple-tv');
++  }, []);
+   const live: SidebarItem | null = useLiveTvShown()
+     ? {
+         id: 'live',
+diff --git a/packages/web/src/components/shell/nav/tv-rail.tsx b/packages/web/src/components/shell/nav/tv-rail.tsx
+--- a/packages/web/src/components/shell/nav/tv-rail.tsx
++++ b/packages/web/src/components/shell/nav/tv-rail.tsx
+@@ -22,10 +22,9 @@
+   open: boolean;
+   floating?: boolean;
+ }) {
+-  const label =
+-    open || !floating
+-      ? undefined
+-      : 'opacity-0 transition-opacity group-focus-within/rail:opacity-100';
++  const label = open
++    ? undefined
++    : 'opacity-0 transition-opacity group-focus-within/rail:opacity-100';
+   // Shut, the clear panel is clipped to its icons; its buttons keep pointer events and the icons' width, which focus moves need.
+   const reach =
+     !open &&
+@@ -56,7 +55,7 @@
+   );
+   const divider = <div className="mx-3 my-1 h-px flex-none bg-white/10" />;
+   const shade = !open && (
+-    <div className="pointer-events-none fixed inset-y-0 start-0 -z-10 w-[36rem] bg-gradient-to-r from-black via-black/85 to-transparent rtl:bg-gradient-to-l opacity-0 transition-opacity duration-200 will-change-[opacity] group-focus-within/rail:opacity-100" />
++    <div className="pointer-events-none fixed inset-y-0 start-0 -z-10 w-[26rem] bg-gradient-to-r from-black/75 via-black/35 to-transparent rtl:bg-gradient-to-l opacity-0 transition-opacity duration-200 will-change-[opacity] group-focus-within/rail:opacity-100" />
+   );
+   if (floating) {
+     return (
+@@ -88,20 +87,6 @@
+   const logo = (
+     <BrandLogo className="mx-3.5 mb-6 h-8 w-6 flex-none object-contain" />
+   );
+-  const glyph = (
+-    item: Pick<SidebarItem, 'id' | 'isCurrent'>,
+-    icon: React.ReactNode
+-  ) => (
+-    <span
+-      key={item.id}
+-      className={cn(
+-        'flex h-12 flex-none items-center rounded-full px-3.5',
+-        item.isCurrent ? 'bg-white/10 text-white' : 'text-gray-400'
+-      )}
+-    >
+-      <span className="flex w-6 justify-center text-2xl">{icon}</span>
+-    </span>
+-  );
+   return (
+     <nav
+       data-ui="tv-rail"
+@@ -117,30 +102,7 @@
+       )}
+     >
+       {shade}
+-      {!open && (
+-        // The open panel fades in over these, as a changing width lays the page out every frame.
+-        <div
+-          aria-hidden
+-          className="pointer-events-none absolute inset-y-0 start-0 flex w-20 flex-col gap-1 px-3 py-8 transition-opacity duration-200 will-change-[opacity] group-focus-within/rail:opacity-0"
+-        >
+-          {logo}
+-          {glyph({ id: 'account' }, <YouIcon />)}
+-          {divider}
+-          {items.map((item) => glyph(item, item.iconType && <item.iconType />))}
+-          <div className="mt-auto flex flex-col gap-1">
+-            {footerItems.map((item) =>
+-              glyph(item, item.iconType && <item.iconType />)
+-            )}
+-          </div>
+-        </div>
+-      )}
+-      <div
+-        className={cn(
+-          'flex h-full flex-col gap-1 px-3 py-8',
+-          !open &&
+-            'opacity-0 transition-opacity duration-200 will-change-[opacity] [clip-path:inset(0_calc(100%-5rem)_0_0)] group-focus-within/rail:opacity-100 group-focus-within/rail:[clip-path:none]'
+-        )}
+-      >
++      <div className="flex h-full flex-col gap-1 px-3 py-8">
+         {logo}
+         {account}
+         {divider}
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -671,3 +671,37 @@
+ html[data-still-loading] .UI-Skeleton__root {
+   animation: none;
+ }
++
++/* Apple TV's web controls use quiet groups and a filled remote-focus state.
++   Keep these selectors easy to override with account CSS. */
++:where(html[data-apple-tv]) :is([data-ui='settings-tab-group'], [data-ui='settings-card-body']) {
++  border-color: transparent;
++  border-radius: 1rem;
++  background-color: color-mix(in srgb, var(--paper) 90%, white);
++}
++
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] {
++  padding: 0.875rem 1rem;
++}
++
++:where(html[data-apple-tv]) :is([data-ui='settings-tab'], [data-ui='nav-item']):focus-visible {
++  background: white;
++  color: black;
++  box-shadow: none;
++  outline: none !important;
++}
++
++:where(html[data-apple-tv]) [data-ui='player-button'] {
++  background-color: rgb(255 255 255 / 12%);
++}
++
++:where(html[data-apple-tv]) [data-ui='player-button']:focus-visible {
++  background-color: white;
++  color: black;
++  box-shadow: none;
++}
++
++:where(html[data-apple-tv]) [data-ui='player-menu'] {
++  border-radius: 1.125rem;
++  border-color: rgb(255 255 255 / 12%);
++}

@@ -288,13 +288,13 @@ enum BridgeScript {
         "[data-ui='hero-shade'][data-name='bottom']", "[data-ui='item-backdrop-shade'][data-name='bottom']"]
         .join(',') + NO_MASK,
       "[data-ui='item-backdrop-shade'][data-name='bottom']" + shade('top', mix(70)),
-      SIDE + shade('right', mix(70) + ' 35%'),
-      "html[dir='rtl'] " + SIDE + shade('left', mix(70) + ' 35%'),
-      "[data-ui='hero-shade'][data-name='bottom']" + shade('top', mix(60)),
-      TRAILER_SIDE + shade('right', mix(60) + ' 30%'),
-      "html[dir='rtl'] " + TRAILER_SIDE + shade('left', mix(60) + ' 30%'),
-      TRAILER_BOTTOM + shade('top', mix(60) + ' 30%'),
-      TRAILER_TOP + '{background:linear-gradient(to bottom,' + mix(70) + ',transparent)!important}',
+      SIDE + shade('right', mix(37) + ' 23%'),
+      "html[dir='rtl'] " + SIDE + shade('left', mix(37) + ' 23%'),
+      "[data-ui='hero-shade'][data-name='bottom']" + shade('top', mix(24) + ' 32%'),
+      TRAILER_SIDE + shade('right', mix(38) + ' 23%'),
+      "html[dir='rtl'] " + TRAILER_SIDE + shade('left', mix(38) + ' 23%'),
+      TRAILER_BOTTOM + shade('top', mix(32) + ' 22%'),
+      TRAILER_TOP + '{background:linear-gradient(to bottom,' + mix(35) + ',transparent)!important}',
       [SOLID + "[data-ui='item-backdrop']", SOLID + "[data-ui='hero-art']", SOLID + "[data-ui='backdrop-frame']"]
         .join(',') + NO_MASK,
       [SOLID + "[data-ui='item-backdrop']::after", SOLID + "[data-ui='hero-art']::after"].join(',') +

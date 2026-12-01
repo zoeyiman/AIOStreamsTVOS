@@ -69,7 +69,7 @@ enum TopShelfStyle: String {
  * the newest copy it finds in any.
  */
 enum TopShelfStore {
-    static let declaredGroup = "group.io.github.aiostreams.tvos"
+    static let declaredGroup = "group.com.zoeyiman.aiostreamstvos.test"
 
     /// The Top Shelf's artwork width, in pixels: 548 points at 2x.
     static let imageWidth = 1096

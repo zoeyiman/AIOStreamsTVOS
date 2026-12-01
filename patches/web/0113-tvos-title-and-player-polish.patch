@@ -1,0 +1,424 @@
+diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
+--- a/packages/web/src/app/favourites/page.tsx
++++ b/packages/web/src/app/favourites/page.tsx
+@@ -56,21 +56,6 @@
+ /* eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's item type */
+ const CHANNELS = 'TvChannel';
+ 
+-const WATCH_KINDS = [
+-  {
+-    value: 'watched',
+-    get label() {
+-      return t`Watched`;
+-    },
+-  },
+-  {
+-    value: 'in-progress',
+-    get label() {
+-      return t`In progress`;
+-    },
+-  },
+-];
+-
+ const FAVOURITE_SORTS: SortKey[] = ['added', 'name', 'released', 'rating'];
+ 
+ export function FavouritesPage({ kind }: { kind?: string }) {
+@@ -79,12 +64,12 @@
+   const tv = appleTv();
+   const kinds = [
+     ...KINDS,
++    ...(tv ? [{ value: 'in-progress', label: t`In progress` }] : []),
+     ...(live ? [{ value: CHANNELS, label: t`Channels` }] : []),
+-    ...(tv ? WATCH_KINDS : []),
+   ];
+   const picked = kinds.find((k) => k.value === kind)?.value ?? KINDS[0].value;
+   const channels = picked === CHANNELS;
+-  const watchFilter = picked === 'watched' || picked === 'in-progress';
++  const watchFilter = picked === 'in-progress';
+   const types = watchFilter ? KINDS[0].value : picked;
+   const [, setKind] = useSearchParam('kind');
+   const [sort, setSort] = useSortParam(FAVOURITE_SORTS, 'added');
+@@ -101,16 +86,13 @@
+   const inProgress = new Set(
+     resume.data?.Items?.flatMap((item) => [item.Id, item.SeriesId])
+   );
+-  const items =
+-    picked === 'watched'
+-      ? favourites.filter((item) => item.UserData?.Played)
+-      : picked === 'in-progress'
+-        ? favourites.filter(
+-            (item) =>
+-              !item.UserData?.Played &&
+-              (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
+-          )
+-        : favourites;
++  const items = watchFilter
++    ? favourites.filter(
++        (item) =>
++          !item.UserData?.Played &&
++          (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
++      )
++    : favourites;
+   const sentinel = useInView<HTMLDivElement>(
+     () => {
+       if (pages.hasNextPage && !pages.isFetchingNextPage)
+diff --git a/packages/web/src/app/item/_components/header.tsx b/packages/web/src/app/item/_components/header.tsx
+--- a/packages/web/src/app/item/_components/header.tsx
++++ b/packages/web/src/app/item/_components/header.tsx
+@@ -48,6 +48,7 @@
+ import { focusDialog, useDialogStart } from '@/lib/input';
+ import { CachedImage } from '@/components/cached-image';
+ import { trailersOf } from '@/lib/playback/trailers';
++import { ItemTrailerContext } from './trailer';
+ import {
+   Captioned,
+   QuickShown,
+@@ -147,6 +148,7 @@
+ }) {
+   const { client } = useSession();
+   const picker = useVersionPicker();
++  const trailer = React.useContext(ItemTrailerContext);
+   const tv = appleTv();
+   const requested = useItem(tv ? (episodeId ?? '') : '', { page: true });
+   const selectedEpisode =
+@@ -200,9 +202,12 @@
+       ? episodeCode(target.ParentIndexNumber, target.IndexNumber)
+       : '';
+   const resumeAt = clock(resumeMs);
+-  const playTarget = (video: BaseItemDto, startMs: number) => {
+-    if (tv) picker.open(video, { startMs });
+-    else picker.play(video, { startMs });
++  const playTarget = (video: BaseItemDto, startMs: number, held = false) => {
++    if (tv) {
++      trailer?.stop();
++      if (!held) return picker.open(video, { startMs });
++    }
++    picker.play(video, { startMs, held });
+   };
+   const playLabel = resumeMs
+     ? code
+@@ -212,9 +217,7 @@
+       ? t`Play ${code}`
+       : t`Play`;
+   const holdPlay = useHold(
+-    target
+-      ? () => picker.play(target, { startMs: resumeMs, held: true })
+-      : undefined
++    target ? () => playTarget(target, resumeMs, true) : undefined
+   );
+   const quick =
+     useMediaQuery('(pointer: coarse) and (max-width: 639px)') &&
+@@ -230,7 +233,7 @@
+   const moreBox = React.useRef<HTMLDivElement>(null);
+   useDialogStart(moreBox, more);
+   const holdRestart = useHold(
+-    target ? () => picker.play(target, { startMs: 0, held: true }) : undefined
++    target ? () => playTarget(target, 0, true) : undefined
+   );
+ 
+   return (
+@@ -368,17 +371,6 @@
+                 </Tooltip>
+               )}
+             </div>
+-          )}
+-          {appleTv() && target && (
+-            <Button
+-              data-ui="item-action"
+-              data-name="streams"
+-              intent="gray-subtle"
+-              className="rounded-full"
+-              onClick={() => picker.open(target, { startMs: resumeMs })}
+-            >
+-              Streams
+-            </Button>
+           )}
+           {!labelled && (
+             <SecondaryActions
+diff --git a/packages/web/src/app/item/_components/trailer.tsx b/packages/web/src/app/item/_components/trailer.tsx
+--- a/packages/web/src/app/item/_components/trailer.tsx
++++ b/packages/web/src/app/item/_components/trailer.tsx
+@@ -27,6 +27,7 @@
+   shown: boolean;
+   /** Shows it over the whole window, from where it is. */
+   openFull(): void;
++  stop(): void;
+ }
+ 
+ export const ItemTrailerContext = React.createContext<ItemTrailer | null>(null);
+@@ -153,9 +154,15 @@
+     };
+   }, [shown, full, openFull]);
+ 
++  const stop = React.useCallback(() => {
++    setOver(true);
++    setFull(false);
++    setPlaying(false);
++    setShown(false);
++  }, []);
+   const context = React.useMemo<ItemTrailer>(
+-    () => ({ shown, openFull }),
+-    [shown, openFull]
++    () => ({ shown, openFull, stop }),
++    [shown, openFull, stop]
+   );
+   const preview = playing && item && (
+     <>
+diff --git a/packages/web/src/components/media/items-row.tsx b/packages/web/src/components/media/items-row.tsx
+--- a/packages/web/src/components/media/items-row.tsx
++++ b/packages/web/src/components/media/items-row.tsx
+@@ -6,9 +6,10 @@
+ import { itemSubtitle, progressOf } from '@/lib/format';
+ import { href, itemPath } from '@/lib/paths';
+ import { currentHost } from '@/lib/hosts';
+-import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { whenStill } from '@/lib/input/glide';
+ import { useNear } from '@/hooks/use-in-view';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { cn } from '@aiostreams/ui/core/styling';
+ import { Anchor } from '@/components/anchor';
+ import { MediaRow } from './media-row';
+ import { PosterCard } from './cards';
+@@ -126,13 +127,23 @@
+       title={
+         <Anchor
+           href={href(link)}
+-          className="group/title inline-flex items-baseline gap-2"
++          data-focus={appleTv() ? 'own' : undefined}
++          className={cn(
++            'group/title inline-flex items-baseline gap-2',
++            appleTv() && 'text-white/75 focus-visible:text-white'
++          )}
+         >
+           {title}
+           {label && (
+             <span className="text-sm font-normal text-[--muted]">{label}</span>
+           )}
+-          <BiChevronRight className="self-center text-xl text-[--muted] transition-transform group-hover/title:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover/title:-translate-x-0.5" />
++          <BiChevronRight
++            className={cn(
++              'self-center text-xl text-[--muted] transition-transform group-hover/title:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover/title:-translate-x-0.5',
++              appleTv() &&
++                'group-focus-visible/title:translate-x-1 group-focus-visible/title:text-white rtl:group-focus-visible/title:-translate-x-1 motion-reduce:transition-none'
++            )}
++          />
+         </Anchor>
+       }
+       shape={landscape ? 'wide' : 'poster'}
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -1,6 +1,9 @@
+ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { Modal } from '@aiostreams/ui/modal';
++import { TV_PLAYER_PANEL } from './panel-layout';
+ import { Drawer } from '@aiostreams/ui/drawer';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { airTime, clock } from '@/lib/format';
+@@ -262,8 +265,10 @@
+     lineup.findIndex((c) => c.Id === item.Id)
+   );
+   const placed = React.useMemo(() => ({ row: playingAt }), [playingAt]);
++  const compact = appleTv();
++  const Panel = compact ? Modal : Drawer;
+   return (
+-    <Drawer
++    <Panel
+       data-ui="dialog"
+       data-name="channels"
+       open={open}
+@@ -271,9 +276,11 @@
+       onCloseAutoFocus={restoreFocus}
+       title={t`Channels`}
+       headerClass="sr-only"
+-      side="right"
+-      size="md"
+-      contentClass="flex flex-col gap-0 overflow-hidden p-0"
++      {...(!compact && { side: 'right', size: 'md' })}
++      overlayClass={compact ? 'bg-black/25' : undefined}
++      contentClass={
++        compact ? TV_PLAYER_PANEL : 'flex flex-col gap-0 overflow-hidden p-0'
++      }
+       closeClass="end-2 top-[calc(0.75rem+env(safe-area-inset-top))]"
+     >
+       <div className="flex items-center gap-3 px-4 pb-3 pe-12 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+@@ -310,6 +317,6 @@
+           onRange={onRange}
+         />
+       )}
+-    </Drawer>
++    </Panel>
+   );
+ }
+diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
+--- a/packages/web/src/features/player/options.tsx
++++ b/packages/web/src/features/player/options.tsx
+@@ -645,8 +645,14 @@
+         </ControlButton>
+       )}
+       {onChannels && (
+-        <ControlButton name="channels" label={t`Channels`} onClick={onChannels}>
++        <ControlButton
++          name="channels"
++          label={t`Channels`}
++          onClick={onChannels}
++          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
++        >
+           <LuTv />
++          {appleTv() && <Trans>Channels</Trans>}
+         </ControlButton>
+       )}
+       {onEpisodes && (
+diff --git a/packages/web/src/features/player/seek-bar.tsx b/packages/web/src/features/player/seek-bar.tsx
+--- a/packages/web/src/features/player/seek-bar.tsx
++++ b/packages/web/src/features/player/seek-bar.tsx
+@@ -1,5 +1,6 @@
+ import { t } from '@lingui/core/macro';
+ import React from 'react';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { clock } from '@/lib/format';
+ import { isRepeat } from '@/lib/input';
+@@ -75,6 +76,7 @@
+   const label = (ms: number) =>
+     fromEnd ? `-${clock(Math.max(0, durationMs - ms))}` : clock(ms);
+   const shown = drag ?? previewMs ?? positionMs;
++  const nativeLook = appleTv();
+   const previewPeek = previewPicture ? previewMs : null;
+   // A skip lands about when its picture does, so the picture outlasts it.
+   const [held, setHeld] = React.useState<number | null>(null);
+@@ -133,7 +135,12 @@
+     >
+       <div
+         data-ui="seek-bar-track"
+-        className="relative h-1 w-full overflow-hidden rounded-full bg-white/20 transition-[height] group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5"
++        className={cn(
++          'relative w-full overflow-hidden rounded-full bg-white/20 transition-[height]',
++          nativeLook
++            ? 'h-[3px] group-focus-visible/seek:h-1'
++            : 'h-1 group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5'
++        )}
+       >
+         {buffered.map((r) => (
+           <div
+@@ -160,7 +167,10 @@
+         ))}
+         <div
+           data-ui="seek-bar-progress"
+-          className="absolute inset-y-0 left-0 bg-brand-400"
++          className={cn(
++            'absolute inset-y-0 left-0',
++            nativeLook ? 'rounded-full bg-white' : 'bg-brand-400'
++          )}
+           style={{ width: percent(shown) }}
+         />
+         {chapters.map(
+@@ -178,7 +188,10 @@
+       <div
+         data-ui="seek-bar-thumb"
+         className={cn(
+-          'absolute size-3.5 -translate-x-1/2 rounded-full bg-white shadow transition-[opacity,box-shadow] group-hover/seek:opacity-100 group-focus-visible/seek:size-4 group-focus-visible/seek:opacity-100 group-focus-visible/seek:ring-4 group-focus-visible/seek:ring-white/40',
++          'absolute -translate-x-1/2 rounded-full bg-white shadow transition-[opacity,box-shadow] group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100',
++          nativeLook
++            ? 'h-2.5 w-1.5 group-focus-visible/seek:h-3.5'
++            : 'size-3.5 group-focus-visible/seek:size-4 group-focus-visible/seek:ring-4 group-focus-visible/seek:ring-white/40',
+           handle || drag !== null || previewMs !== null
+             ? 'opacity-100'
+             : 'opacity-0'
+diff --git a/packages/web/src/features/versions/version-list.tsx b/packages/web/src/features/versions/version-list.tsx
+--- a/packages/web/src/features/versions/version-list.tsx
++++ b/packages/web/src/features/versions/version-list.tsx
+@@ -423,27 +423,28 @@
+           )}
+         >
+           <div className="flex flex-wrap items-center gap-2">
+-            {details && <h2 className="text-lg font-semibold">Streams</h2>}
+             <p
+               data-ui="versions-count"
+               className="me-auto text-sm text-[--muted]"
+             >
+               {count}
+             </p>
+-            <Button
+-              data-ui="versions-action"
+-              data-name="details"
+-              size="sm"
+-              intent="gray-subtle"
+-              className="rounded-full"
+-              leftIcon={<BiInfoCircle />}
+-              onClick={() => {
+-                onDone();
+-                navigate(itemPath(item));
+-              }}
+-            >
+-              <Trans>Details</Trans>
+-            </Button>
++            {!details && (
++              <Button
++                data-ui="versions-action"
++                data-name="details"
++                size="sm"
++                intent="gray-subtle"
++                className="rounded-full"
++                leftIcon={<BiInfoCircle />}
++                onClick={() => {
++                  onDone();
++                  navigate(itemPath(item));
++                }}
++              >
++                <Trans>Details</Trans>
++              </Button>
++            )}
+             {searchAgain}
+           </div>
+           {downloadHint}
+@@ -465,6 +466,7 @@
+       <div
+         ref={listRef}
+         data-ui="versions-list"
++        data-nav-instant={currentHost().tv || undefined}
+         data-nav-group
+         className={cn(
+           'relative z-[1] min-h-0 flex-1 space-y-2 overflow-y-auto',
+@@ -576,8 +578,7 @@
+                 !details &&
+                   !(compact && currentHost().tv) &&
+                   '[contain-intrinsic-size:auto_7rem] [content-visibility:auto]',
+-                details &&
+-                  'focus-within:border-violet-300 focus-within:bg-violet-400/15'
++                details && 'focus-within:border-white/30'
+               )}
+             >
+               <button
+@@ -586,7 +587,12 @@
+                 // Inside the card's border, where an outline would ring it twice.
+                 data-focus="own"
+                 onClick={() => start(source)}
+-                className="flex min-w-0 flex-1 items-start gap-3 rounded-xl p-3 text-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[--ring]"
++                className={cn(
++                  'flex min-w-0 flex-1 items-start gap-3 rounded-xl p-3 text-start',
++                  details
++                    ? 'focus-visible:bg-white focus-visible:text-black [&:focus-visible_[data-ui=version-description]]:text-gray-800'
++                    : 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[--ring]'
++                )}
+               >
+                 <span
+                   data-ui="version-play-icon"
+diff --git a/packages/web/src/lib/input/glide.ts b/packages/web/src/lib/input/glide.ts
+--- a/packages/web/src/lib/input/glide.ts
++++ b/packages/web/src/lib/input/glide.ts
+@@ -218,7 +218,10 @@
+     to[1] === box.scrollTop
+   )
+     return;
+-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
++  if (
++    box.hasAttribute('data-nav-instant') ||
++    matchMedia('(prefers-reduced-motion: reduce)').matches
++  ) {
+     glides.delete(box);
+     endNative(box);
+     box.scrollTo(...to);
