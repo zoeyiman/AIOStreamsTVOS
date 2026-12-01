@@ -1,0 +1,81 @@
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 04fba60..81880c6 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -705,3 +705,76 @@ html[data-still-loading] .UI-Skeleton__root {
+   border-radius: 1.125rem;
+   border-color: rgb(255 255 255 / 12%);
+ }
++
++/* Keep the artwork selector's frame and animated underline. Only the
++   text-only variant (title page and player) gets the filled pill treatment. */
++:where(html[data-apple-tv]) [data-ui='season-pill'] {
++  border-radius: 999px;
++  background-color: rgb(255 255 255 / 8%);
++  color: #f1f1f3;
++}
++
++:where(html[data-apple-tv]) [data-ui='season-pill'][data-selected] {
++  background-color: #e5e5eb;
++  color: #151519;
++}
++
++:where(html[data-apple-tv]) [data-ui='season-pill']:focus-visible {
++  background-color: white;
++  color: #151519;
++}
++
++/* A white account accent otherwise puts the white check on a white badge. */
++:where(html[data-apple-tv]) [data-ui='watched-badge'] {
++  background-color: #ececf0;
++  color: #1c1c20;
++}
++
++:where(html[data-apple-tv]) :is(.UI-ContextMenu__root, [data-ui='player-menu']) {
++  background-color: rgb(25 25 29 / 92%);
++  border-color: rgb(255 255 255 / 16%);
++  border-radius: 0.875rem;
++  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
++}
++
++:where(html[data-apple-tv]) .UI-ContextMenu__root [data-highlighted]:not([data-disabled]) {
++  background-color: rgb(255 255 255 / 15%);
++}
++
++:where(html[data-apple-tv]) [data-ui='item-action']:not([data-name='play']) {
++  border-color: rgb(255 255 255 / 14%);
++}
++
++:where(html[data-apple-tv]) [data-ui='search-input'] {
++  background-color: rgb(255 255 255 / 6%);
++  border-radius: 0.625rem;
++}
++
++:where(html[data-apple-tv]) [data-ui='search-input']:focus-visible {
++  border-color: #eeeef0;
++}
++
++:where(html[data-apple-tv]) [data-ui='live-tv'] [data-ui='pill-tabs'] {
++  background-color: rgb(255 255 255 / 6%);
++}
++
++:where(html[data-apple-tv]) [data-ui='channel-row'][data-active] > [data-focus-frame] {
++  background-color: rgb(255 255 255 / 14%);
++}
++
++:where(html[data-apple-tv]) [data-ui='player-button']:not(:focus-visible) {
++  background-color: rgb(255 255 255 / 8%);
++}
++
++:where(html[data-apple-tv]) [data-ui='player-button']:hover:not(:focus-visible) {
++  background-color: rgb(255 255 255 / 14%);
++}
++
++:where(html[data-apple-tv]) [data-ui='dialog']:is(
++  [data-name='episodes'],
++  [data-name='channels'],
++  [data-name='player-details']
++) {
++  background-color: rgb(25 25 29 / 92%);
++  border-radius: 0.875rem;
++}
