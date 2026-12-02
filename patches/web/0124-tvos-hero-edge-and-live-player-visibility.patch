@@ -1,0 +1,147 @@
+diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
+index 759ef3f..9efc3c2 100644
+--- a/packages/web/src/app/live-tv/page.tsx
++++ b/packages/web/src/app/live-tv/page.tsx
+@@ -453,7 +453,7 @@ export function LiveTvPage({
+     <NumberEntry typed={numbers.typed} className="fixed z-50" />
+   );
+   const header = (
+-    <header className="flex flex-none flex-col gap-6">
++    <header className="relative z-10 flex flex-none flex-col gap-6">
+       <PageHeader
+         // Down from the group and day pickers goes into the guide or the channels (AIOStreamsTVOS).
+         downToStart
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 64e80f2..082b390 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -285,6 +285,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       {searching && (
+         <div
+           data-ui="search-results"
++          data-search-result-query={query}
+           className={cn('space-y-8', nativeSearch && '!mt-3 border-t border-white/25 pt-3')}
+           onClickCapture={(e) => {
+             if ((e.target as HTMLElement).closest('a')) history.add(query);
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index 8767fd0..76e4a25 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -296,6 +296,7 @@ export function WebLayout() {
+     // In place of the sidebar's gutter, which pages leave to it.
+     (nav === 'bar' || top || shape === 'corner') &&
+       'lg:ps-[calc(2.5rem+env(safe-area-inset-left))]',
++    top && appleTv() && 'lg:[--hero-top-gutter:calc(2.5rem+env(safe-area-inset-left))]',
+     shape === 'floating' &&
+       'lg:ps-[calc(var(--side-bar)+env(safe-area-inset-left))]'
+   );
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 090fcd0..1d07c94 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -778,7 +778,7 @@ export function PlayerControls({
+         {appleTv() && live && description && (
+           <p
+             data-ui="player-live-description"
+-            className="line-clamp-2 px-0.5 pb-2 text-sm text-gray-200"
++            className="mb-2 w-fit max-w-full rounded-lg bg-black/90 px-3 py-2 text-sm text-white"
+           >
+             {description}
+           </p>
+@@ -798,15 +798,6 @@ export function PlayerControls({
+             {barButton(buttons.next)}
+           </div>
+           {!touch && !tv && <Volume player={player} />}
+-          {appleTv() && live && description && (
+-            <ControlButton
+-              name="details"
+-              label={t`Details`}
+-              onClick={() => setDetails(true)}
+-            >
+-              <LuInfo aria-hidden="true" />
+-            </ControlButton>
+-          )}
+           <OptionButtons
+             player={player}
+             onMenu={onMenu}
+@@ -829,7 +820,7 @@ export function PlayerControls({
+         </div>
+       </div>
+ 
+-      {appleTv() && description && (
++      {appleTv() && !live && description && (
+         <Modal
+           open={details}
+           onOpenChange={setDetails}
+@@ -839,7 +830,7 @@ export function PlayerControls({
+           overlayClass="bg-black/25"
+           title={itemTitle(item)}
+           description={subtitle}
+-          contentClass={cn(TV_PLAYER_PANEL, live && 'border-transparent')}
++          contentClass={TV_PLAYER_PANEL}
+           headerClass="shrink-0 px-4 pe-12 pt-4 text-start"
+         >
+           <p
+diff --git a/packages/web/src/features/player/mini-player.tsx b/packages/web/src/features/player/mini-player.tsx
+index 786c076..b72cee6 100644
+--- a/packages/web/src/features/player/mini-player.tsx
++++ b/packages/web/src/features/player/mini-player.tsx
+@@ -735,6 +735,9 @@ function DockedPlayer({
+ }: MiniPlayerProps & { dock: HTMLElement }) {
+   const box = useBoxOf(dock);
+   const covered = useCovered(box);
++  const scrollPort = dock.closest('[data-ui="live-side"]');
++  const clipped =
++    !!scrollPort && box.y < scrollPort.getBoundingClientRect().top;
+   const loading = useLoading(player);
+   const [radius] = React.useState(
+     () => parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0
+@@ -746,13 +749,13 @@ function DockedPlayer({
+     () => ({
+       ...box,
+       draggable: false,
+-      hidden: covered || !!error || !box.width || loading,
++      hidden: covered || clipped || !!error || !box.width || loading,
+       animate: false,
+       radius,
+       bottomRadius: radius,
+       subtitles: true,
+     }),
+-    [box, covered, error, loading, radius]
++    [box, clipped, covered, error, loading, radius]
+   );
+   const framed = !!setFrame;
+   React.useEffect(() => {
+@@ -773,9 +776,10 @@ function DockedPlayer({
+       height: box.height,
+       transform: `translate(${box.x}px, ${box.y}px)`,
+       borderRadius: `${radius}px`,
+-      opacity: loading ? 0 : undefined,
++      opacity: loading || clipped ? 0 : undefined,
+     });
+-  }, [onVideoPlace, box, radius, loading]);
++  }, [onVideoPlace, box, radius, loading, clipped]);
++  if (clipped) return null;
+   return (
+     <div
+       data-ui="docked-player"
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index dfa7cb1..440367d 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -854,3 +854,15 @@ html[data-apple-tv] [data-ui='hero-art'] [data-ui='backdrop-frame'] {
+   -webkit-mask-image: none !important;
+   mask-image: none !important;
+ }
++
++/* Cover the top-navigation page gutter with art while keeping the hero text aligned. */
++@media (min-width: 1024px) {
++  html[data-apple-tv] [data-ui='hero'][data-nav-top] {
++    margin-inline-start: calc(0px - var(--side-bar, 0px) - var(--hero-top-gutter, 0px));
++    width: calc(100% + var(--side-bar, 0px) + var(--hero-top-gutter, 0px));
++  }
++
++  html[data-apple-tv] [data-ui='hero'][data-nav-top] [data-ui='hero-content'] {
++    inset-inline-start: calc(var(--side-bar, 0px) + var(--hero-top-gutter, 0px));
++  }
++}

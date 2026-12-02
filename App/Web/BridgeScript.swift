@@ -1671,7 +1671,7 @@ enum BridgeScript {
         if (el && el.isConnected) setValue(el, value);
       },
       /** The app's keyboard closed; with `submit`, the field's form is sent. */
-      done(submit) {
+      done(submit, moveToResults = false) {
         const el = editing;
         editing = null;
         document.documentElement.removeAttribute('data-native-search');
@@ -1680,6 +1680,25 @@ enum BridgeScript {
         if (!el || !el.isConnected) return;
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.focus();
+        if (moveToResults && el.matches('[data-ui="search-input"]')) {
+          const page = el.closest('[data-ui="page-body"]');
+          const until = performance.now() + 1400;
+          const move = () => {
+            if (!el.isConnected || document.activeElement !== el) return;
+            const results = page?.querySelector('[data-ui="search-results"]');
+            const cards = 'a[data-ui="poster-card"], a[data-ui="person-card"], ' +
+              '[data-ui="wide-card"]:is(a, button, [tabindex])';
+            const current = results?.getAttribute('data-search-result-query') === el.value.trim();
+            const result = current && [...results.querySelectorAll(cards)].find(shown);
+            if (result) {
+              result.focus({ focusVisible: true });
+            } else if (performance.now() < until) {
+              requestAnimationFrame(move);
+            }
+          };
+          requestAnimationFrame(move);
+          return;
+        }
         // After React has taken the new value.
         if (submit && el.matches('[data-ui="search-input"]')) {
           el.dispatchEvent(new KeyboardEvent('keydown', {

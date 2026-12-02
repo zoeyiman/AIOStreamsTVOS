@@ -1,23 +1,48 @@
 import UIKit
 
+/// The web results are visible behind this view. Receiving focus here hands it to them.
+private final class SearchResultsHandoff: UIView {
+    var enabled = false
+    var reached: (() -> Void)?
+    override var canBecomeFocused: Bool { enabled }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext,
+                                 with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if context.nextFocusedItem === self { reached?() }
+    }
+}
+
 /// Uses the tvOS search interface for entry and dictation. The web page owns the results.
 final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdating,
     UISearchBarDelegate, UISearchControllerDelegate {
     private let onChange: (String) -> Void
-    private let onClose: (Bool) -> Void
+    private let onClose: (Bool, Bool) -> Void
+    private let handoff = SearchResultsHandoff()
     private var lastText: String
     private var closed = false
     private var opened = false
 
     init(text: String, prompt: String, dark: Bool,
          onChange: @escaping (String) -> Void,
-         onClose: @escaping (Bool) -> Void) {
+         onClose: @escaping (Bool, Bool) -> Void) {
         lastText = text
         self.onChange = onChange
         self.onClose = onClose
 
         let results = UIViewController()
         results.view.backgroundColor = .clear
+        let target = handoff
+        target.isAccessibilityElement = true
+        target.accessibilityLabel = NSLocalizedString("Search results", comment: "Apple TV search focus")
+        target.translatesAutoresizingMaskIntoConstraints = false
+        results.view.addSubview(target)
+        NSLayoutConstraint.activate([
+            target.leadingAnchor.constraint(equalTo: results.view.leadingAnchor),
+            target.trailingAnchor.constraint(equalTo: results.view.trailingAnchor),
+            target.topAnchor.constraint(equalTo: results.view.safeAreaLayoutGuide.topAnchor),
+            target.bottomAnchor.constraint(equalTo: results.view.safeAreaLayoutGuide.bottomAnchor),
+        ])
         let search = UISearchController(searchResultsController: results)
         search.overrideUserInterfaceStyle = dark ? .dark : .light
         results.overrideUserInterfaceStyle = search.overrideUserInterfaceStyle
@@ -33,6 +58,8 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         search.searchResultsUpdater = self
         search.searchBar.delegate = self
         search.delegate = self
+        handoff.enabled = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+        handoff.reached = { [weak self] in self?.finish(submit: false, moveToResults: true) }
     }
 
     @available(*, unavailable)
@@ -62,7 +89,9 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
 
     func updateSearchResults(for searchController: UISearchController) {
         let text = searchController.searchBar.text ?? ""
-        guard !closed, text != lastText else { return }
+        guard !closed else { return }
+        handoff.enabled = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+        guard text != lastText else { return }
         lastText = text
         onChange(text)
     }
@@ -75,16 +104,16 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         finish(submit: false)
     }
 
-    private func finish(submit: Bool) {
+    private func finish(submit: Bool, moveToResults: Bool = false) {
         guard !closed else { return }
         updateSearchResults(for: searchController)
         closed = true
         // UIKit can call the delegate while focus is moving off the keyboard.
         DispatchQueue.main.async { [self] in
             if let presenter = presentingViewController, !isBeingDismissed {
-                presenter.dismiss(animated: true) { [onClose] in onClose(submit) }
+                presenter.dismiss(animated: true) { [onClose] in onClose(submit, moveToResults) }
             } else {
-                onClose(submit)
+                onClose(submit, moveToResults)
             }
         }
     }
