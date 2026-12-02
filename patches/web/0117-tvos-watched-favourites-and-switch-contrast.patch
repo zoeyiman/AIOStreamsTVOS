@@ -1,0 +1,100 @@
+diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
+index 6ddc568..7a004ce 100644
+--- a/packages/web/src/app/favourites/page.tsx
++++ b/packages/web/src/app/favourites/page.tsx
+@@ -64,12 +64,19 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+   const tv = appleTv();
+   const kinds = [
+     ...KINDS,
+-    ...(tv ? [{ value: 'in-progress', label: t`In progress` }] : []),
++    ...(tv
++      ? [
++          { value: 'in-progress', label: t`In progress` },
++          { value: 'watched', label: t`Watched` },
++        ]
++      : []),
+     ...(live ? [{ value: CHANNELS, label: t`Channels` }] : []),
+   ];
+   const picked = kinds.find((k) => k.value === kind)?.value ?? KINDS[0].value;
+   const channels = picked === CHANNELS;
+-  const watchFilter = picked === 'in-progress';
++  const showingWatched = picked === 'watched';
++  const showingInProgress = picked === 'in-progress';
++  const watchFilter = showingWatched || showingInProgress;
+   const types = watchFilter ? KINDS[0].value : picked;
+   const [, setKind] = useSearchParam('kind');
+   const [sort, setSort] = useSortParam(FAVOURITE_SORTS, 'added');
+@@ -82,17 +89,21 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+     descending: sort.descending,
+   });
+   const favourites = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
+-  const resume = useResume({ enabled: picked === 'in-progress' });
++  const resume = useResume({ enabled: showingInProgress });
+   const inProgress = new Set(
+     resume.data?.Items?.flatMap((item) => [item.Id, item.SeriesId])
+   );
+-  const items = watchFilter
+-    ? favourites.filter(
+-        (item) =>
+-          !item.UserData?.Played &&
+-          (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
+-      )
+-    : favourites;
++  // Some servers return all favourites when given both favourite and played
++  // filters. Use the watched state already returned with each favourite.
++  const items = showingWatched
++    ? favourites.filter((item) => item.UserData?.Played)
++    : showingInProgress
++      ? favourites.filter(
++          (item) =>
++            !item.UserData?.Played &&
++            (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
++        )
++      : favourites;
+   const sentinel = useInView<HTMLDivElement>(
+     () => {
+       if (pages.hasNextPage && !pages.isFetchingNextPage)
+@@ -158,9 +169,11 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+             {!pages.isLoading &&
+               !pages.hasNextPage &&
+               !items.length &&
+-              !(picked === 'in-progress' && resume.isLoading) && (
++              !(showingInProgress && resume.isLoading) && (
+                 <p className="text-[--muted]">
+-                  {watchFilter ? (
++                  {showingWatched ? (
++                    <Trans>No watched favourites yet.</Trans>
++                  ) : showingInProgress ? (
+                     <Trans>Nothing found.</Trans>
+                   ) : (
+                     <Trans>Nothing marked as a favourite yet.</Trans>
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index c858289..33230b9 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -784,3 +784,25 @@ html[data-still-loading] .UI-Skeleton__root {
+   background-color: rgb(25 25 29 / 92%);
+   border-radius: 0.875rem;
+ }
++
++/* The white account accent needs a dark thumb when the switch is on. */
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] .UI-Switch__root {
++  border-color: #82828a;
++}
++
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] .UI-Switch__root[data-state='checked'] {
++  background-color: #ececf0;
++  border-color: #ececf0;
++}
++
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] .UI-Switch__root[data-state='unchecked'] {
++  background-color: #333338;
++}
++
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] .UI-Switch__thumb[data-state='checked'] {
++  background-color: #242428;
++}
++
++:where(html[data-apple-tv]) [data-ui='settings-card-item'] .UI-Switch__thumb[data-state='unchecked'] {
++  background-color: #d0d0d6;
++}
