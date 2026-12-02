@@ -1,0 +1,565 @@
+diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
+index a13b7e3..1f29b31 100644
+--- a/packages/web/src/app/favourites/page.tsx
++++ b/packages/web/src/app/favourites/page.tsx
+@@ -1,3 +1,4 @@
++import { i18n } from '@lingui/core';
+ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+@@ -64,21 +65,35 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+   const tv = appleTv();
+   const kinds = [
+     ...KINDS,
+-    ...(tv
+-      ? [
+-          { value: 'in-progress', label: t`In progress` },
+-          { value: 'watched', label: t`Watched` },
+-        ]
+-      : []),
+     ...(live ? [{ value: CHANNELS, label: t`Channels` }] : []),
+   ];
+-  const picked = kinds.find((k) => k.value === kind)?.value ?? KINDS[0].value;
+-  const channels = picked === CHANNELS;
+-  const showingWatched = picked === 'watched';
+-  const showingInProgress = picked === 'in-progress';
+-  const watchFilter = showingWatched || showingInProgress;
+-  const types = watchFilter ? KINDS[0].value : picked;
++  const statuses = [
++    {
++      value: 'any',
++      label: i18n._({ id: 'favourites.any-status', message: 'Any status' }),
++    },
++    {
++      value: 'not-started',
++      label: i18n._({ id: 'favourites.not-started', message: 'Not started' }),
++    },
++    { value: 'in-progress', label: t`In progress` },
++    { value: 'watched', label: t`Watched` },
++  ];
++  const types =
++    kinds.find((option) => option.value === kind)?.value ?? KINDS[0].value;
++  const channels = types === CHANNELS;
+   const [, setKind] = useSearchParam('kind');
++  const [statusParam, setStatus] = useSearchParam('status');
++  // Older links put the watch filter in the type parameter.
++  const legacyStatus =
++    kind === 'watched' || kind === 'in-progress' ? kind : undefined;
++  const status =
++    tv && !channels
++      ? (statuses.find((option) => option.value === (statusParam ?? legacyStatus))
++          ?.value ?? 'any')
++      : 'any';
++  const watchFilter = status !== 'any';
++  const needsProgress = status === 'in-progress' || status === 'not-started';
+   const [sort, setSort] = useSortParam(FAVOURITE_SORTS, 'added');
+   const pages = useItemPages('', {
+     filter: 'favorite',
+@@ -89,28 +104,32 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+     descending: sort.descending,
+   });
+   const favourites = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
+-  const resume = useResume({ enabled: showingInProgress });
++  const resume = useResume({ enabled: needsProgress });
++  const progressLoading = needsProgress && resume.isLoading;
+   const inProgress = new Set(
+     resume.data?.Items?.flatMap((item) => [item.Id, item.SeriesId])
+   );
+-  // Some servers return all favourites when given both favourite and played
+-  // filters. Use the watched state already returned with each favourite.
+-  const items = showingWatched
+-    ? favourites.filter((item) => item.UserData?.Played)
+-    : showingInProgress
+-      ? favourites.filter(
+-          (item) =>
+-            !item.UserData?.Played &&
+-            (inProgress.has(item.Id) || (progressOf(item) ?? 0) > 0)
+-        )
+-      : favourites;
++  // Some servers ignore played state when IsFavorite is also supplied.
++  const items = watchFilter
++    ? favourites.filter((item) => {
++        if (item.UserData?.Played) return status === 'watched';
++        if (status === 'watched' || progressLoading) return false;
++        const started =
++          inProgress.has(item.Id) ||
++          !!item.UserData?.LastPlayedDate ||
++          (item.UserData?.PlayCount ?? 0) > 0 ||
++          (item.UserData?.PlaybackPositionTicks ?? 0) > 0 ||
++          (progressOf(item) ?? 0) > 0;
++        return started === (status === 'in-progress');
++      })
++    : favourites;
+   const sentinel = useInView<HTMLDivElement>(
+     () => {
+       if (pages.hasNextPage && !pages.isFetchingNextPage)
+         void pages.fetchNextPage();
+     },
+     '800px',
+-    [favourites.length, picked]
++    [favourites.length, types, status, progressLoading]
+   );
+ 
+   return (
+@@ -144,14 +163,48 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+             )
+           }
+         />
+-        <PillTabs
+-          name="kind"
+-          options={kinds}
+-          value={picked}
+-          onChange={(next) =>
+-            setKind(next === KINDS[0].value ? undefined : next)
+-          }
+-        />
++        {tv ? (
++          <div
++            data-ui="favourites-filters"
++            className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2"
++          >
++            <span id="favourites-type" className="text-sm text-[--muted]">
++              {i18n._({ id: 'favourites.type', message: 'Type' })}
++            </span>
++            <PillTabs
++              name="kind"
++              labelledBy="favourites-type"
++              options={kinds}
++              value={types}
++              onChange={(next) =>
++                setKind(next === KINDS[0].value ? undefined : next)
++              }
++            />
++            {!channels && (
++              <>
++                <span id="favourites-status" className="text-sm text-[--muted]">
++                  {i18n._({ id: 'favourites.watch-status', message: 'Watch status' })}
++                </span>
++                <PillTabs
++                  name="watch-status"
++                  labelledBy="favourites-status"
++                  options={statuses}
++                  value={status}
++                  onChange={setStatus}
++                />
++              </>
++            )}
++          </div>
++        ) : (
++          <PillTabs
++            name="kind"
++            options={kinds}
++            value={types}
++            onChange={(next) =>
++              setKind(next === KINDS[0].value ? undefined : next)
++            }
++          />
++        )}
+         {channels ? (
+           <FavouriteChannels />
+         ) : pages.isError ? (
+@@ -162,14 +215,14 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+               <MixedGrid
+                 items={items}
+                 client={client}
+-                loading={pages.isLoading}
++                loading={pages.isLoading || progressLoading}
+                 artworkOnly={tv}
+               />
+             </div>
+             {!pages.isLoading &&
+               !pages.hasNextPage &&
+               !items.length &&
+-              !(showingInProgress && resume.isLoading) && (
++              !progressLoading && (
+                 <p className="text-[--muted]">
+                   {watchFilter ? (
+                     <Trans>Nothing found.</Trans>
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index e855fd3..2830b70 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+ import { toast } from 'sonner';
+-import { BiHistory, BiMicrophone, BiSearch, BiX } from 'react-icons/bi';
++import { BiCheck, BiHistory, BiMicrophone, BiSearch, BiX } from 'react-icons/bi';
+ import { Button, IconButton } from '@aiostreams/ui/button';
+ import {
+   ContextMenu,
+@@ -62,7 +62,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const inlineKeyboard = appleTv();
+   const dictationLabel = i18n._({
+     id: 'tvos.search.dictation',
+-    message: 'Dictation',
++    message: 'Hold to dictate',
+   });
+   const keyboard = React.useRef<HTMLDivElement>(null);
+   React.useEffect(() => {
+@@ -71,7 +71,9 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     const open = (event: Event) => {
+       event.preventDefault();
+       setKeyboardOpen(true);
+-      keyboard.current?.querySelector('button')?.focus({ preventScroll: true });
++      keyboard.current
++        ?.querySelector<HTMLElement>('[data-search-key="character"]')
++        ?.focus({ preventScroll: true });
+     };
+     input.addEventListener('tvos-inline-search', open);
+     return () => input.removeEventListener('tvos-inline-search', open);
+@@ -180,12 +182,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+ 
+   return (
+     <PageBody>
+-      <h1 data-ui="page-title" className="text-3xl font-bold">
++      <h1
++        data-ui="page-title"
++        className={inlineKeyboard ? 'sr-only' : 'text-3xl font-bold'}
++      >
+         <Trans>Search</Trans>
+       </h1>
+       <div
+         data-ui="search-field-row"
+-        className="flex max-w-xl items-center gap-2"
++        data-inline-search={inlineKeyboard || undefined}
++        data-editing={keyboardOpen || undefined}
++        className={cn('flex items-center gap-2', !inlineKeyboard && 'max-w-xl')}
+       >
+         {voiceFirst && voice.button}
+         <TextInput
+@@ -203,7 +210,14 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+             if (e.key === 'Enter') choose(term);
+           }}
+           placeholder={
+-            voice?.hearing ? t`Listening…` : t`Movies, shows and people`
++            voice?.hearing
++              ? t`Listening…`
++              : inlineKeyboard
++                ? i18n._({
++                    id: 'tvos.search.placeholder',
++                    message: 'Search movies, shows, people, channels',
++                  })
++                : t`Movies, shows and people`
+           }
+           leftIcon={<BiSearch className="text-xl" />}
+           data-ui="search-input"
+@@ -211,25 +225,27 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+         />
+         {!voiceFirst && voice?.button}
+         {inlineKeyboard && (
+-          <IconButton
++          <Button
+             data-ui="search-dictation"
+             type="button"
+-            intent="gray-subtle"
+-            className="flex-none rounded-full"
+-            icon={<BiMicrophone className="text-xl" />}
+-            aria-label={dictationLabel}
+-            title={dictationLabel}
++            intent="gray-link"
++            size="sm"
++            className="shrink-0"
++            leftIcon={<BiMicrophone className="text-lg" />}
+             onClick={() =>
+               searchInput.current?.dispatchEvent(
+                 new Event('tvos-search-system-keyboard', { bubbles: true })
+               )
+             }
+-          />
++          >
++            {dictationLabel}
++          </Button>
+         )}
+       </div>
+-      {keyboardOpen && (
++      {inlineKeyboard && (
+         <InlineSearchKeyboard
+           keyboardRef={keyboard}
++          onFocus={() => setKeyboardOpen(true)}
+           onCharacter={(character) => setTerm((value) => value + character)}
+           onDelete={() =>
+             setTerm((value) => Array.from(value).slice(0, -1).join(''))
+@@ -245,7 +261,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+           data-ui="search-suggestions"
+           className={cn(
+             '-mx-2',
+-            keyboardOpen ? '!mt-3 flex gap-1 overflow-x-auto p-2' : 'max-w-xl'
++            inlineKeyboard ? '!mt-2 flex gap-2 overflow-x-auto p-2' : 'max-w-xl'
+           )}
+         >
+           {hints.map((hint) => (
+@@ -254,7 +270,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+               data-ui="search-suggestion"
+               className={cn(
+                 'flex rounded-lg transition-colors hover:bg-white/[0.04]',
+-                keyboardOpen && 'max-w-[18rem] shrink-0'
++                inlineKeyboard && 'max-w-[18rem] shrink-0 rounded-full bg-white/15'
+               )}
+             >
+               <TermButton
+@@ -267,6 +283,15 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+           ))}
+         </ul>
+       )}
++      {inlineKeyboard && !typed && history.terms.length === 0 && (
++        <div
++          data-ui="search-idle"
++          className="flex min-h-[46vh] flex-col items-center justify-center gap-3 text-white/80"
++        >
++          <BiSearch aria-hidden="true" className="text-5xl" />
++          <p>{i18n._({ id: 'tvos.search.library', message: 'Search your library' })}</p>
++        </div>
++      )}
+       {!typed && history.terms.length > 0 && (
+         <section data-ui="search-history" className="max-w-xl space-y-1">
+           <div className="flex items-center justify-between gap-3">
+@@ -321,7 +346,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       {searching && (
+         <div
+           data-ui="search-results"
+-          className={cn('space-y-8', keyboardOpen && '!mt-4')}
++          className={cn('space-y-8', inlineKeyboard && '!mt-3 border-t border-white/25 pt-3')}
+           onClickCapture={(e) => {
+             if ((e.target as HTMLElement).closest('a')) history.add(query);
+           }}
+@@ -427,73 +452,62 @@ function useKeyboardCompletions(names: string[]) {
+   React.useEffect(() => () => show?.([]), [show]);
+ }
+ 
+-const SEARCH_KEYS = ['abcdef', 'ghijkl', 'mnopqr', 'stuvwx', 'yz'];
++const SEARCH_KEYS = 'abcdefghijklmnopqrstuvwxyz';
+ 
+ function InlineSearchKeyboard({
+   keyboardRef,
++  onFocus,
+   onCharacter,
+   onDelete,
+   onDone,
+ }: {
+   keyboardRef: React.RefObject<HTMLDivElement | null>;
++  onFocus: () => void;
+   onCharacter: (character: string) => void;
+   onDelete: () => void;
+   onDone: () => void;
+ }) {
+   const [numbers, setNumbers] = React.useState(false);
+-  React.useLayoutEffect(() => {
+-    keyboardRef.current?.querySelector('button')?.focus({ preventScroll: true });
+-  }, [keyboardRef]);
+-  const keyClass =
+-    'min-h-9 rounded-md px-2 text-base font-medium text-white hover:bg-white/10 focus-visible:bg-white/15';
+-  const rows = numbers ? ['123456', '7890.,', ':;!?@&', "-_'"] : SEARCH_KEYS;
++  const keys = numbers ? '1234567890.,:;!?@&-_' : SEARCH_KEYS;
+   return (
+     <div
+       ref={keyboardRef}
+       data-ui="search-keyboard"
+       role="group"
+       aria-label={t`Search`}
+-      className="!mt-3 space-y-2 rounded-xl border border-white/10 bg-white/[0.04] p-2"
++      onFocus={onFocus}
++      className="!mt-1 flex items-center gap-1 overflow-x-auto p-1"
+     >
+-      {rows.map((row, rowIndex) => (
+-        <div
+-          key={rowIndex}
+-          className="grid grid-cols-6 gap-1"
+-        >
+-          {Array.from(row, (character) => (
+-            <button
+-              key={character}
+-              type="button"
+-              className={keyClass}
+-              onClick={() => onCharacter(character)}
+-            >
+-              {character.toUpperCase()}
+-            </button>
+-          ))}
+-        </div>
+-      ))}
+-      <div className="grid grid-cols-4 gap-1 border-t border-white/10 pt-2">
+-        <button
+-          type="button"
+-          className={keyClass}
+-          onClick={() => setNumbers((shown) => !shown)}
+-        >
+-          {numbers ? 'ABC' : '123'}
+-        </button>
++      <button
++        type="button"
++        data-search-key="utility"
++        onClick={() => setNumbers((shown) => !shown)}
++      >
++        {numbers ? 'ABC' : '123'}
++      </button>
++      <button
++        type="button"
++        data-search-key="utility"
++        onClick={() => onCharacter(' ')}
++      >
++        <Trans>Space</Trans>
++      </button>
++      {Array.from(keys, (character) => (
+         <button
++          key={character}
+           type="button"
+-          className={keyClass}
+-          onClick={() => onCharacter(' ')}
++          data-search-key="character"
++          onClick={() => onCharacter(character)}
+         >
+-          <Trans>Space</Trans>
+-        </button>
+-        <button type="button" className={keyClass} onClick={onDelete}>
+-          <Trans>Delete</Trans>
+-        </button>
+-        <button type="button" className={keyClass} onClick={onDone}>
+-          <Trans>Done</Trans>
++          {character}
+         </button>
+-      </div>
++      ))}
++      <button type="button" data-search-key="icon" aria-label={t`Delete`} onClick={onDelete}>
++        <span aria-hidden="true">⌫</span>
++      </button>
++      <button type="button" data-search-key="icon" aria-label={t`Done`} onClick={onDone}>
++        <BiCheck aria-hidden="true" />
++      </button>
+     </div>
+   );
+ }
+diff --git a/packages/web/src/components/pill-tabs.tsx b/packages/web/src/components/pill-tabs.tsx
+index 20444d8..6678418 100644
+--- a/packages/web/src/components/pill-tabs.tsx
++++ b/packages/web/src/components/pill-tabs.tsx
+@@ -17,17 +17,20 @@ export function PillTabs<T>({
+   value,
+   onChange,
+   className,
++  labelledBy,
+ }: {
+   name: string;
+   options: { value: T; label: string; note?: string }[];
+   value: T;
+   onChange: (value: T) => void;
+   className?: string;
++  labelledBy?: string;
+ }) {
+   return (
+     <div
+       data-ui="pill-tabs"
+       data-name={name}
++      aria-labelledby={labelledBy}
+       {...tabList}
+       className={cn(
+         'flex w-fit max-w-full flex-none gap-1 overflow-x-auto rounded-full bg-gray-900 p-1 [scrollbar-width:none]',
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 1ee04c5..f5b56af 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -752,7 +752,8 @@ html[data-still-loading] .UI-Skeleton__root {
+ }
+ 
+ :where(html[data-apple-tv]) [data-ui='search-input'] {
+-  background-color: rgb(255 255 255 / 6%);
++  background-color: transparent;
++  border-color: transparent;
+   border-radius: 0.625rem;
+ }
+ 
+@@ -807,43 +808,62 @@ html[data-still-loading] .UI-Skeleton__root {
+   background-color: #d0d0d6;
+ }
+ 
+-/* Put Search's inline keypad alongside its live results on wider TV layouts. */
+-@media (min-width: 768px) {
+-  :where(html[data-apple-tv]) [data-ui='page-body']:has(> [data-ui='search-keyboard']) {
+-    display: grid;
+-    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+-    column-gap: 1.5rem;
+-    row-gap: 0.75rem;
+-    align-items: start;
+-  }
++/* The Search background stays local to this page, including behind the top bar. */
++:where(html[data-apple-tv]) [data-ui='page-body']:has(> [data-inline-search])::before {
++  content: '';
++  position: fixed;
++  inset: 0;
++  z-index: -1;
++  pointer-events: none;
++  background:
++    radial-gradient(ellipse at 8% 10%, #64627e, transparent 75%),
++    linear-gradient(120deg, #53536a, #74586f);
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='page-body']:has(> [data-ui='search-keyboard']) > * {
+-    min-width: 0;
+-    margin-block: 0 !important;
+-  }
++:where(html[data-apple-tv]) [data-inline-search] [data-ui='search-input']::placeholder {
++  color: rgb(255 255 255 / 85%);
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='page-body']:has(> [data-ui='search-keyboard']) > [data-ui='page-title'] {
+-    grid-column: 1 / -1;
+-    margin-block-end: 0.75rem !important;
+-  }
++:where(html[data-apple-tv]) [data-inline-search]:not(:focus-within):not([data-editing])
++  [data-ui='search-dictation']:not(:focus-visible) {
++  opacity: 0;
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='search-field-row']:has(~ [data-ui='search-keyboard']) {
+-    grid-area: 2 / 1;
+-  }
++:where(html[data-apple-tv]) [data-ui='search-dictation'] {
++  color: #fff;
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='search-keyboard'] {
+-    grid-area: 3 / 1 / span 2;
+-  }
++:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key] {
++  flex: 0 0 auto;
++  min-height: 2rem;
++  min-width: 1.75rem;
++  padding-inline: 0.25rem;
++  border-radius: 0.35rem;
++  color: white;
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='search-keyboard'] ~ [data-ui='search-suggestions'] {
+-    grid-area: 2 / 2;
+-  }
++:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='character'] {
++  flex: 1 0 1.35rem;
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='search-keyboard'] ~ :is([data-ui='search-results'], [data-ui='search-history']) {
+-    grid-area: 3 / 2;
+-  }
++:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='utility'] {
++  padding-inline: 0.4rem;
++  background: rgb(255 255 255 / 25%);
++  font-size: 0.75rem;
++  text-transform: uppercase;
++}
+ 
+-  :where(html[data-apple-tv]) [data-ui='search-keyboard'] ~ [data-ui='search-empty'] {
+-    grid-area: 4 / 2;
+-  }
++:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='icon'] {
++  display: grid;
++  place-items: center;
++}
++
++:where(html[data-apple-tv]:not([data-pointer-focus])) [data-ui='search-keyboard'] [data-search-key]:focus-visible {
++  background: #f4f2f7;
++  color: #1c1a20;
++}
++
++:where(html[data-apple-tv]) [data-ui='favourites-filters'] [data-ui='pill-tab'][data-selected] {
++  background: rgb(255 255 255 / 23%);
++  color: white;
+ }
