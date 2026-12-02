@@ -288,8 +288,8 @@ enum BridgeScript {
         "[data-ui='hero-shade'][data-name='bottom']", "[data-ui='item-backdrop-shade'][data-name='bottom']"]
         .join(',') + NO_MASK,
       "[data-ui='item-backdrop-shade'][data-name='bottom']" + shade('top', mix(70)),
-      SIDE + shade('right', mix(37) + ' 23%'),
-      "html[dir='rtl'] " + SIDE + shade('left', mix(37) + ' 23%'),
+      SIDE + '{background:linear-gradient(to right,' + mix(65) + ',' + mix(22) + ' 26%,transparent)!important}',
+      "html[dir='rtl'] " + SIDE + '{background:linear-gradient(to left,' + mix(65) + ',' + mix(22) + ' 26%,transparent)!important}',
       "[data-ui='hero-shade'][data-name='bottom']" + shade('top', mix(24) + ' 32%'),
       TRAILER_SIDE + shade('right', mix(38) + ' 23%'),
       "html[dir='rtl'] " + TRAILER_SIDE + shade('left', mix(38) + ' 23%'),

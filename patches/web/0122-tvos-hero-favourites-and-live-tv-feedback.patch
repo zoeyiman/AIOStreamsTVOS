@@ -1,0 +1,137 @@
+diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
+index 1f29b31..9b3f592 100644
+--- a/packages/web/src/app/favourites/page.tsx
++++ b/packages/web/src/app/favourites/page.tsx
+@@ -166,6 +166,7 @@ export function FavouritesPage({ kind }: { kind?: string }) {
+         {tv ? (
+           <div
+             data-ui="favourites-filters"
++            data-nav-start
+             className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2"
+           >
+             <span id="favourites-type" className="text-sm text-[--muted]">
+diff --git a/packages/web/src/app/live-tv/_components/channel-details.tsx b/packages/web/src/app/live-tv/_components/channel-details.tsx
+index 6c52502..7bdfb2a 100644
+--- a/packages/web/src/app/live-tv/_components/channel-details.tsx
++++ b/packages/web/src/app/live-tv/_components/channel-details.tsx
+@@ -54,9 +54,8 @@ export function Preview({
+ }) {
+   const { client } = useSession();
+   const dock = useDockRef();
+-  const art =
+-    (programme && posterUrl(client, programme, { maxWidth: 640 })) ??
+-    (channel && posterUrl(client, channel, { maxWidth: 320 }));
++  const programmeArt = programme && posterUrl(client, programme, { maxWidth: 640 });
++  const art = programmeArt ?? (channel && posterUrl(client, channel, { maxWidth: 320 }));
+   return (
+     <button
+       ref={dock}
+@@ -76,9 +75,9 @@ export function Preview({
+           alt=""
+           className={cn(
+             'absolute inset-0 h-full w-full',
+-            programme
++            programmeArt
+               ? 'object-cover opacity-50'
+-              : 'object-contain p-10 opacity-60'
++              : 'object-contain px-[22%] py-[12%] opacity-60'
+           )}
+         />
+       )}
+diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
+index c6b72c5..759ef3f 100644
+--- a/packages/web/src/app/live-tv/page.tsx
++++ b/packages/web/src/app/live-tv/page.tsx
+@@ -315,13 +315,20 @@ export function LiveTvPage({
+     if (target) focusOn(target);
+     else leaveUp();
+   };
+-  // Down from the picker skips the pills, which would pick another group.
++  // On the Channels view, Down from its filters enters the actual list,
++  // even when the focused group sits over the preview column.
+   useAction('nav.down', () => {
+-    if (document.activeElement !== find('[data-ui=live-group-picker]'))
+-      return false;
++    const active = document.activeElement;
++    const picker = !!active && active === find('[data-ui=live-group-picker]');
++    const listFilter =
++      appleTv() &&
++      !guide &&
++      root.current?.contains(active) &&
++      active?.closest('[data-name=live-group], [data-name=live-view]');
++    if (!picker && !listFilter) return false;
+     const grid = channelsBox();
+     if (grid) focusOn(grid);
+-    else return pages.isLoading;
++    else return !!listFilter || pages.isLoading;
+   });
+   // Toward the pills, the picker goes to the app's own groups.
+   const pillsFrom = (side: Direction) => () => {
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 2505ab1..73fbb65 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -5,6 +5,7 @@ import {
+   LuArrowLeft,
+   LuCaptions,
+   LuChevronDown,
++  LuInfo,
+   LuLoaderCircle,
+   LuLock,
+   LuPause,
+@@ -530,9 +531,11 @@ export function PlayerControls({
+           barFade
+         )}
+       >
+-        <ControlButton name="exit" label={t`Back`} onClick={onBack}>
+-          <LuArrowLeft className="rtl:-scale-x-100" />
+-        </ControlButton>
++        {!appleTv() && (
++          <ControlButton name="exit" label={t`Back`} onClick={onBack}>
++            <LuArrowLeft className="rtl:-scale-x-100" />
++          </ControlButton>
++        )}
+         <div
+           data-ui="player-title"
+           className="min-w-0 text-[length:var(--title)]"
+@@ -553,13 +556,13 @@ export function PlayerControls({
+           data-ui="player-top-end"
+           className="ms-auto flex items-center gap-3"
+         >
+-          {appleTv() && item.Overview && (
++          {appleTv() && !live && item.Overview && (
+             <ControlButton
+               name="details"
+               label={t`Details`}
+               onClick={() => setDetails(true)}
+             >
+-              <span aria-hidden="true">ⓘ</span>
++              <LuInfo aria-hidden="true" />
+             </ControlButton>
+           )}
+           {clock && <PlayerClock />}
+@@ -786,6 +789,15 @@ export function PlayerControls({
+             {barButton(buttons.next)}
+           </div>
+           {!touch && !tv && <Volume player={player} />}
++          {appleTv() && live && item.Overview && (
++            <ControlButton
++              name="details"
++              label={t`Details`}
++              onClick={() => setDetails(true)}
++            >
++              <LuInfo aria-hidden="true" />
++            </ControlButton>
++          )}
+           <OptionButtons
+             player={player}
+             onMenu={onMenu}
+@@ -818,7 +830,7 @@ export function PlayerControls({
+           overlayClass="bg-black/25"
+           title={itemTitle(item)}
+           description={subtitle}
+-          contentClass={TV_PLAYER_PANEL}
++          contentClass={cn(TV_PLAYER_PANEL, live && 'border-transparent')}
+           headerClass="shrink-0 px-4 pe-12 pt-4 text-start"
+         >
+           <p
