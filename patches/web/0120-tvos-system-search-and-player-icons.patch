@@ -1,0 +1,454 @@
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 2830b70..0233a63 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+ import { toast } from 'sonner';
+-import { BiCheck, BiHistory, BiMicrophone, BiSearch, BiX } from 'react-icons/bi';
++import { BiHistory, BiMicrophone, BiSearch, BiX } from 'react-icons/bi';
+ import { Button, IconButton } from '@aiostreams/ui/button';
+ import {
+   ContextMenu,
+@@ -57,32 +57,13 @@ function nameWords(text: string): string[] {
+ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { client, user } = useSession();
+   const [term, setTerm] = React.useState(initialTerm);
+-  const [keyboardOpen, setKeyboardOpen] = React.useState(false);
+-  const searchInput = React.useRef<HTMLInputElement>(null);
+-  const inlineKeyboard = appleTv();
+-  const dictationLabel = i18n._({
+-    id: 'tvos.search.dictation',
+-    message: 'Hold to dictate',
+-  });
+-  const keyboard = React.useRef<HTMLDivElement>(null);
+-  React.useEffect(() => {
+-    const input = searchInput.current;
+-    if (!inlineKeyboard || !input) return;
+-    const open = (event: Event) => {
+-      event.preventDefault();
+-      setKeyboardOpen(true);
+-      keyboard.current
+-        ?.querySelector<HTMLElement>('[data-search-key="character"]')
+-        ?.focus({ preventScroll: true });
+-    };
+-    input.addEventListener('tvos-inline-search', open);
+-    return () => input.removeEventListener('tvos-inline-search', open);
+-  }, [inlineKeyboard]);
+-  const closeKeyboard = () => {
+-    setKeyboardOpen(false);
+-    searchInput.current?.focus({ preventScroll: true });
+-  };
+-  useAction('back', closeKeyboard, keyboardOpen);
++  const nativeSearch = appleTv();
++  const searchPlaceholder = nativeSearch
++    ? i18n._({
++        id: 'tvos.search.placeholder',
++        message: 'Search movies, shows, people, channels',
++      })
++    : t`Movies, shows and people`;
+   // A term picked rather than typed, which searches at once and suggests nothing.
+   const [chosen, setChosen] = React.useState(initialTerm);
+   const typed = term.trim();
+@@ -117,7 +98,6 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     const next = picked.trim();
+     setTerm(next);
+     setChosen(next);
+-    setKeyboardOpen(false);
+     history.add(next);
+   };
+   const voice = useVoice(choose, setTerm);
+@@ -184,22 +164,20 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     <PageBody>
+       <h1
+         data-ui="page-title"
+-        className={inlineKeyboard ? 'sr-only' : 'text-3xl font-bold'}
++        className={nativeSearch ? 'sr-only' : 'text-3xl font-bold'}
+       >
+         <Trans>Search</Trans>
+       </h1>
+       <div
+         data-ui="search-field-row"
+-        data-inline-search={inlineKeyboard || undefined}
+-        data-editing={keyboardOpen || undefined}
+-        className={cn('flex items-center gap-2', !inlineKeyboard && 'max-w-xl')}
++        data-native-search-field={nativeSearch || undefined}
++        className={cn('flex items-center gap-2', !nativeSearch && 'max-w-xl')}
+       >
+         {voiceFirst && voice.button}
+         <TextInput
+-          ref={searchInput}
+           autoFocus={
+             !voiceFirst &&
+-            !(inlineKeyboard && document.activeElement?.closest('[data-ui="nav-item"]'))
++            !(nativeSearch && document.activeElement?.closest('[data-ui="nav-item"]'))
+           }
+           type="search"
+           autoComplete="off"
+@@ -209,59 +187,19 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+           onKeyDown={(e) => {
+             if (e.key === 'Enter') choose(term);
+           }}
+-          placeholder={
+-            voice?.hearing
+-              ? t`Listening…`
+-              : inlineKeyboard
+-                ? i18n._({
+-                    id: 'tvos.search.placeholder',
+-                    message: 'Search movies, shows, people, channels',
+-                  })
+-                : t`Movies, shows and people`
+-          }
++          placeholder={voice?.hearing ? t`Listening…` : searchPlaceholder}
+           leftIcon={<BiSearch className="text-xl" />}
+           data-ui="search-input"
+           fieldClass="flex-1"
+         />
+         {!voiceFirst && voice?.button}
+-        {inlineKeyboard && (
+-          <Button
+-            data-ui="search-dictation"
+-            type="button"
+-            intent="gray-link"
+-            size="sm"
+-            className="shrink-0"
+-            leftIcon={<BiMicrophone className="text-lg" />}
+-            onClick={() =>
+-              searchInput.current?.dispatchEvent(
+-                new Event('tvos-search-system-keyboard', { bubbles: true })
+-              )
+-            }
+-          >
+-            {dictationLabel}
+-          </Button>
+-        )}
+       </div>
+-      {inlineKeyboard && (
+-        <InlineSearchKeyboard
+-          keyboardRef={keyboard}
+-          onFocus={() => setKeyboardOpen(true)}
+-          onCharacter={(character) => setTerm((value) => value + character)}
+-          onDelete={() =>
+-            setTerm((value) => Array.from(value).slice(0, -1).join(''))
+-          }
+-          onDone={() => {
+-            choose(term);
+-            closeKeyboard();
+-          }}
+-        />
+-      )}
+       {hints.length > 0 && (
+         <ul
+           data-ui="search-suggestions"
+           className={cn(
+             '-mx-2',
+-            inlineKeyboard ? '!mt-2 flex gap-2 overflow-x-auto p-2' : 'max-w-xl'
++            nativeSearch ? '!mt-2 flex gap-2 overflow-x-auto p-2' : 'max-w-xl'
+           )}
+         >
+           {hints.map((hint) => (
+@@ -270,7 +208,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+               data-ui="search-suggestion"
+               className={cn(
+                 'flex rounded-lg transition-colors hover:bg-white/[0.04]',
+-                inlineKeyboard && 'max-w-[18rem] shrink-0 rounded-full bg-white/15'
++                nativeSearch && 'max-w-[18rem] shrink-0 rounded-full bg-white/15'
+               )}
+             >
+               <TermButton
+@@ -283,7 +221,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+           ))}
+         </ul>
+       )}
+-      {inlineKeyboard && !typed && history.terms.length === 0 && (
++      {nativeSearch && !typed && history.terms.length === 0 && (
+         <div
+           data-ui="search-idle"
+           className="flex min-h-[46vh] flex-col items-center justify-center gap-3 text-white/80"
+@@ -346,7 +284,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       {searching && (
+         <div
+           data-ui="search-results"
+-          className={cn('space-y-8', inlineKeyboard && '!mt-3 border-t border-white/25 pt-3')}
++          className={cn('space-y-8', nativeSearch && '!mt-3 border-t border-white/25 pt-3')}
+           onClickCapture={(e) => {
+             if ((e.target as HTMLElement).closest('a')) history.add(query);
+           }}
+@@ -452,66 +390,6 @@ function useKeyboardCompletions(names: string[]) {
+   React.useEffect(() => () => show?.([]), [show]);
+ }
+ 
+-const SEARCH_KEYS = 'abcdefghijklmnopqrstuvwxyz';
+-
+-function InlineSearchKeyboard({
+-  keyboardRef,
+-  onFocus,
+-  onCharacter,
+-  onDelete,
+-  onDone,
+-}: {
+-  keyboardRef: React.RefObject<HTMLDivElement | null>;
+-  onFocus: () => void;
+-  onCharacter: (character: string) => void;
+-  onDelete: () => void;
+-  onDone: () => void;
+-}) {
+-  const [numbers, setNumbers] = React.useState(false);
+-  const keys = numbers ? '1234567890.,:;!?@&-_' : SEARCH_KEYS;
+-  return (
+-    <div
+-      ref={keyboardRef}
+-      data-ui="search-keyboard"
+-      role="group"
+-      aria-label={t`Search`}
+-      onFocus={onFocus}
+-      className="!mt-1 flex items-center gap-1 overflow-x-auto p-1"
+-    >
+-      <button
+-        type="button"
+-        data-search-key="utility"
+-        onClick={() => setNumbers((shown) => !shown)}
+-      >
+-        {numbers ? 'ABC' : '123'}
+-      </button>
+-      <button
+-        type="button"
+-        data-search-key="utility"
+-        onClick={() => onCharacter(' ')}
+-      >
+-        <Trans>Space</Trans>
+-      </button>
+-      {Array.from(keys, (character) => (
+-        <button
+-          key={character}
+-          type="button"
+-          data-search-key="character"
+-          onClick={() => onCharacter(character)}
+-        >
+-          {character}
+-        </button>
+-      ))}
+-      <button type="button" data-search-key="icon" aria-label={t`Delete`} onClick={onDelete}>
+-        <span aria-hidden="true">⌫</span>
+-      </button>
+-      <button type="button" data-search-key="icon" aria-label={t`Done`} onClick={onDone}>
+-        <BiCheck aria-hidden="true" />
+-      </button>
+-    </div>
+-  );
+-}
+-
+ const TermButton = React.forwardRef<
+   HTMLButtonElement,
+   React.ButtonHTMLAttributes<HTMLButtonElement> & {
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 51c7e90..2505ab1 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -995,10 +995,12 @@ function SkipSegment({
+           // is drawn filled as focus would (AIOStreamsTVOS).
+           !visible && appleTv() && 'border-white bg-white text-black'
+         )}
+-        rightIcon={<LuSkipForward />}
++        rightIcon={appleTv() ? undefined : <LuSkipForward />}
++        aria-label={appleTv() ? skipLabel(segment) : undefined}
++        title={appleTv() ? skipLabel(segment) : undefined}
+         onClick={onSkip}
+       >
+-        {skipLabel(segment)}
++        {appleTv() ? <LuSkipForward aria-hidden="true" /> : skipLabel(segment)}
+       </PlayerAction>
+     </div>
+   );
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+index f6d900a..f09d4e4 100644
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -1,6 +1,7 @@
+ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
++import { LuRadio, LuSkipBack } from 'react-icons/lu';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { Modal } from '@aiostreams/ui/modal';
+ import { TV_PLAYER_PANEL } from './panel-layout';
+@@ -188,7 +189,7 @@ export function LiveBar({
+           data-ui="live-pill"
+           data-behind={behind || undefined}
+           disabled={!behind}
+-          aria-label={behind ? t`Go live` : undefined}
++          aria-label={behind ? t`Go live` : t`Live`}
+           title={behind ? t`Go live` : undefined}
+           onClick={onGoLive}
+           className={cn(
+@@ -202,7 +203,13 @@ export function LiveBar({
+               behind ? 'bg-white/60' : 'bg-white'
+             )}
+           />
+-          {behind ? <Trans>Go live</Trans> : <Trans>Live</Trans>}
++          {appleTv() ? (
++            behind && <LuRadio aria-hidden="true" className="size-4" />
++          ) : behind ? (
++            <Trans>Go live</Trans>
++          ) : (
++            <Trans>Live</Trans>
++          )}
+         </button>
+         {behind && (
+           <span data-name="behind" className="tabular-nums text-gray-300">
+@@ -218,10 +225,16 @@ export function LiveBar({
+           <button
+             type="button"
+             data-ui="live-from-start"
++            aria-label={t`From the start`}
++            title={t`From the start`}
+             className="flex-none rounded-md bg-white/20 px-2 py-0.5 text-xs font-semibold hover:bg-white/30"
+             onClick={() => channel.fromStart(programme!)}
+           >
+-            <Trans>From the start</Trans>
++            {appleTv() ? (
++              <LuSkipBack aria-hidden="true" className="size-4" />
++            ) : (
++              <Trans>From the start</Trans>
++            )}
+           </button>
+         )}
+         {from && to && (
+diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
+index 4399dd2..ac0eb7b 100644
+--- a/packages/web/src/features/player/options.tsx
++++ b/packages/web/src/features/player/options.tsx
+@@ -2,7 +2,7 @@ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { plural, t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+-import { TV_PLAYER_MENU, TV_PLAYER_TRIGGER } from './panel-layout';
++import { TV_PLAYER_MENU } from './panel-layout';
+ import {
+   LuActivity,
+   LuAudioLines,
+@@ -188,10 +188,8 @@ function Menu({
+         <ControlButton
+           name={name}
+           label={label}
+-          className={tvPicker ? TV_PLAYER_TRIGGER : undefined}
+         >
+           {icon}
+-          {tvPicker && <span>{label}</span>}
+         </ControlButton>
+       }
+     >
+@@ -649,10 +647,8 @@ export function OptionButtons({
+           name="channels"
+           label={t`Channels`}
+           onClick={onChannels}
+-          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
+         >
+           <LuTv />
+-          {appleTv() && <Trans>Channels</Trans>}
+         </ControlButton>
+       )}
+       {onEpisodes && (
+@@ -660,10 +656,8 @@ export function OptionButtons({
+           name="episodes"
+           label={t`Episodes`}
+           onClick={onEpisodes}
+-          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
+         >
+           <LuGalleryVerticalEnd />
+-          {appleTv() && <Trans>Episodes</Trans>}
+         </ControlButton>
+       )}
+       {onChapters && (
+@@ -676,10 +670,8 @@ export function OptionButtons({
+           name="versions"
+           label={t`Versions`}
+           onClick={onVersions}
+-          className={appleTv() ? TV_PLAYER_TRIGGER : undefined}
+         >
+           <LuLayers />
+-          {appleTv() && <Trans>Versions</Trans>}
+         </ControlButton>
+       )}
+       {(player.audioTracks.length > 1 || player.sound) && (
+diff --git a/packages/web/src/features/player/panel-layout.ts b/packages/web/src/features/player/panel-layout.ts
+index 74b24eb..42e0ecc 100644
+--- a/packages/web/src/features/player/panel-layout.ts
++++ b/packages/web/src/features/player/panel-layout.ts
+@@ -3,5 +3,3 @@ export const TV_PLAYER_MENU =
+   'flex max-h-[min(45dvh,23rem)] w-[min(23rem,calc(100vw-2rem))] min-w-0 flex-col overflow-hidden rounded-2xl border-white/15 bg-gray-950/95';
+ 
+ export const TV_PLAYER_PANEL = `!absolute !end-[max(1rem,env(safe-area-inset-right))] !bottom-[clamp(5rem,16dvh,9rem)] !grid-cols-none !max-w-none !gap-0 !p-0 ${TV_PLAYER_MENU}`;
+-
+-export const TV_PLAYER_TRIGGER = 'w-auto min-w-0 gap-1.5 px-2 text-xs sm:px-3';
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index f5b56af..2f13868 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -808,59 +808,14 @@ html[data-still-loading] .UI-Skeleton__root {
+   background-color: #d0d0d6;
+ }
+ 
+-/* The Search background stays local to this page, including behind the top bar. */
+-:where(html[data-apple-tv]) [data-ui='page-body']:has(> [data-inline-search])::before {
+-  content: '';
+-  position: fixed;
+-  inset: 0;
+-  z-index: -1;
+-  pointer-events: none;
+-  background:
+-    radial-gradient(ellipse at 8% 10%, #64627e, transparent 75%),
+-    linear-gradient(120deg, #53536a, #74586f);
+-}
+-
+-:where(html[data-apple-tv]) [data-inline-search] [data-ui='search-input']::placeholder {
+-  color: rgb(255 255 255 / 85%);
+-}
+-
+-:where(html[data-apple-tv]) [data-inline-search]:not(:focus-within):not([data-editing])
+-  [data-ui='search-dictation']:not(:focus-visible) {
+-  opacity: 0;
+-}
+-
+-:where(html[data-apple-tv]) [data-ui='search-dictation'] {
+-  color: #fff;
+-}
+-
+-:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key] {
+-  flex: 0 0 auto;
+-  min-height: 2rem;
+-  min-width: 1.75rem;
+-  padding-inline: 0.25rem;
+-  border-radius: 0.35rem;
+-  color: white;
+-}
+-
+-:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='character'] {
+-  flex: 1 0 1.35rem;
+-}
+-
+-:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='utility'] {
+-  padding-inline: 0.4rem;
+-  background: rgb(255 255 255 / 25%);
+-  font-size: 0.75rem;
+-  text-transform: uppercase;
+-}
+-
+-:where(html[data-apple-tv]) [data-ui='search-keyboard'] [data-search-key='icon'] {
+-  display: grid;
+-  place-items: center;
++/* UIKit supplies the entry controls while the web page keeps its results. */
++html[data-native-search] [data-native-search-field],
++html[data-native-search] :is([data-ui='search-idle'], [data-ui='top-tabs']) {
++  display: none;
+ }
+ 
+-:where(html[data-apple-tv]:not([data-pointer-focus])) [data-ui='search-keyboard'] [data-search-key]:focus-visible {
+-  background: #f4f2f7;
+-  color: #1c1a20;
++html[data-native-search] [data-ui='page-body']:has(> [data-native-search-field]) {
++  padding-top: max(34vh, 13rem);
+ }
+ 
+ :where(html[data-apple-tv]) [data-ui='favourites-filters'] [data-ui='pill-tab'][data-selected] {

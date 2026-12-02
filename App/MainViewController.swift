@@ -499,7 +499,35 @@ final class MainViewController: UIViewController, RemoteReceiver {
         return UIColor(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
     }
 
-    /// Shows the same native tvOS entry sheet for login, search, and other text fields.
+    /// The library uses tvOS search, keeping the results in the web page behind it.
+    private func showLibrarySearch(_ message: Message) {
+        guard presentedViewController == nil else {
+            callTV("done(false)")
+            return
+        }
+        let dark = message.flag("dark") ?? true
+        let window = view.window
+        let previousStyle = window?.overrideUserInterfaceStyle
+        window?.overrideUserInterfaceStyle = dark ? .dark : .light
+        let search = LibrarySearch(
+            text: message.text("value") ?? "",
+            prompt: message.text("label") ?? "",
+            dark: dark,
+            onChange: { [weak self] text in
+                guard let self else { return }
+                self.callTV("input(\(self.jsString(text)))")
+            },
+            onClose: { [weak self, weak window] submit in
+                if let previousStyle { window?.overrideUserInterfaceStyle = previousStyle }
+                self?.callTV("done(\(submit))")
+                self?.web?.focusPage()
+            }
+        )
+        callTV("showSearch()")
+        present(search, animated: true)
+    }
+
+    /// Shows the native tvOS entry sheet for login and other individual text fields.
     private func showKeyboard(_ message: Message) {
         guard presentedViewController == nil else { return }
         let secure = message.flag("secure") == true
@@ -659,6 +687,8 @@ final class MainViewController: UIViewController, RemoteReceiver {
         case "watch-next":
             // Continue Watching and Next Up, for the Top Shelf.
             TopShelf.publish(message)
+        case "tvos-library-search":
+            showLibrarySearch(message)
         case "tvos-keyboard":
             showKeyboard(message)
         case "tvos-language":

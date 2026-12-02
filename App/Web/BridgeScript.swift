@@ -1279,8 +1279,10 @@ enum BridgeScript {
   const openKeyboard = (el) => {
     editing = el;
     const search = isSearchField(el);
+    const library = el.matches('[data-ui="search-input"]');
     send({
-      type: 'tvos-keyboard',
+      type: library ? 'tvos-library-search' : 'tvos-keyboard',
+      ...(library && { dark: document.documentElement.classList.contains('dark') }),
       value: el.value || '',
       label:
         el.getAttribute('aria-label') ||
@@ -1298,13 +1300,6 @@ enum BridgeScript {
       url: el.type === 'url' || el.inputMode === 'url' || el.autocomplete === 'url',
     });
   };
-
-  // Search can still open the system keyboard for dictation and other alphabets.
-  document.addEventListener('tvos-search-system-keyboard', (event) => {
-    const field = event.target;
-    if (field instanceof HTMLInputElement && field.matches('[data-ui="search-input"]'))
-      openKeyboard(field);
-  });
 
   /*
    * The top tabs (upstream's components/shell/nav/top-tabs.tsx) lay out as three columns, the logo,
@@ -1605,8 +1600,6 @@ enum BridgeScript {
         if (opens) {
           if (repeat) return;
           swallowed = name;
-          if (el.matches('[data-ui="search-input"]') &&
-              !el.dispatchEvent(new Event('tvos-inline-search', { cancelable: true }))) return;
           openKeyboard(el);
           return;
         }
@@ -1650,6 +1643,10 @@ enum BridgeScript {
         }
         key('keyup', name);
       },
+      showSearch() {
+        if (editing?.matches('[data-ui="search-input"]'))
+          document.documentElement.setAttribute('data-native-search', '');
+      },
       /** Each change on the app's search keyboard, into the field it was opened for. */
       input(value) {
         const el = editing;
@@ -1659,12 +1656,22 @@ enum BridgeScript {
       done(submit) {
         const el = editing;
         editing = null;
+        document.documentElement.removeAttribute('data-native-search');
         // The key that opened the keyboard was let go over it, out of the page's sight.
         swallowed = null;
         if (!el || !el.isConnected) return;
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.focus();
         // After React has taken the new value.
+        if (submit && el.matches('[data-ui="search-input"]')) {
+          el.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            bubbles: true,
+            cancelable: true,
+          }));
+          return;
+        }
         const form = el.form;
         if (submit && el.autocomplete === 'username') {
           form?.querySelector('input[type="password"]:not([disabled])')?.focus();
