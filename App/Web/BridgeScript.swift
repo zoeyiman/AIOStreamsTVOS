@@ -1299,6 +1299,13 @@ enum BridgeScript {
     });
   };
 
+  // Search can still open the system keyboard for dictation and other alphabets.
+  document.addEventListener('tvos-search-system-keyboard', (event) => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && field.matches('[data-ui="search-input"]'))
+      openKeyboard(field);
+  });
+
   /*
    * The top tabs (upstream's components/shell/nav/top-tabs.tsx) lay out as three columns, the logo,
    * the tabs and the end pill, the two sides kept equal (`1fr auto 1fr`) so the tabs are centred on
@@ -1598,6 +1605,8 @@ enum BridgeScript {
         if (opens) {
           if (repeat) return;
           swallowed = name;
+          if (el.matches('[data-ui="search-input"]') &&
+              !el.dispatchEvent(new Event('tvos-inline-search', { cancelable: true }))) return;
           openKeyboard(el);
           return;
         }

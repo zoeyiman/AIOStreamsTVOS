@@ -1,0 +1,215 @@
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 22e805d..be8cbc4 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -14,6 +14,7 @@ import { TextInput } from '@aiostreams/ui/text-input';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useDebounce } from '@aiostreams/ui/hooks/debounce';
+ import { currentHost, type Hearing } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { useAction } from '@/lib/input';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { useServerInfo } from '@/lib/jellyfin/server-info';
+@@ -55,6 +56,26 @@ function nameWords(text: string): string[] {
+ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { client, user } = useSession();
+   const [term, setTerm] = React.useState(initialTerm);
++  const [keyboardOpen, setKeyboardOpen] = React.useState(false);
++  const searchInput = React.useRef<HTMLInputElement>(null);
++  const inlineKeyboard = appleTv();
++  const keyboard = React.useRef<HTMLDivElement>(null);
++  React.useEffect(() => {
++    const input = searchInput.current;
++    if (!inlineKeyboard || !input) return;
++    const open = (event: Event) => {
++      event.preventDefault();
++      setKeyboardOpen(true);
++      keyboard.current?.querySelector('button')?.focus({ preventScroll: true });
++    };
++    input.addEventListener('tvos-inline-search', open);
++    return () => input.removeEventListener('tvos-inline-search', open);
++  }, [inlineKeyboard]);
++  const closeKeyboard = () => {
++    setKeyboardOpen(false);
++    searchInput.current?.focus({ preventScroll: true });
++  };
++  useAction('back', closeKeyboard, keyboardOpen);
+   // A term picked rather than typed, which searches at once and suggests nothing.
+   const [chosen, setChosen] = React.useState(initialTerm);
+   const typed = term.trim();
+@@ -89,6 +110,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     const next = picked.trim();
+     setTerm(next);
+     setChosen(next);
++    setKeyboardOpen(false);
+     history.add(next);
+   };
+   const voice = useVoice(choose, setTerm);
+@@ -159,6 +181,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       <div className="flex max-w-xl items-center gap-2">
+         {voiceFirst && voice.button}
+         <TextInput
++          ref={searchInput}
+           autoFocus={!voiceFirst}
+           type="search"
+           autoComplete="off"
+@@ -177,13 +200,40 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+         />
+         {!voiceFirst && voice?.button}
+       </div>
++      {keyboardOpen && (
++        <InlineSearchKeyboard
++          keyboardRef={keyboard}
++          onCharacter={(character) => setTerm((value) => value + character)}
++          onDelete={() =>
++            setTerm((value) => Array.from(value).slice(0, -1).join(''))
++          }
++          onDone={() => {
++            choose(term);
++            closeKeyboard();
++          }}
++          onSystemKeyboard={() =>
++            searchInput.current?.dispatchEvent(
++              new Event('tvos-search-system-keyboard', { bubbles: true })
++            )
++          }
++        />
++      )}
+       {hints.length > 0 && (
+-        <ul data-ui="search-suggestions" className="-mx-2 max-w-xl">
++        <ul
++          data-ui="search-suggestions"
++          className={cn(
++            '-mx-2',
++            keyboardOpen ? '!mt-3 flex gap-1 overflow-x-auto p-2' : 'max-w-xl'
++          )}
++        >
+           {hints.map((hint) => (
+             <li
+               key={hint.Id}
+               data-ui="search-suggestion"
+-              className="flex rounded-lg transition-colors hover:bg-white/[0.04]"
++              className={cn(
++                'flex rounded-lg transition-colors hover:bg-white/[0.04]',
++                keyboardOpen && 'max-w-[18rem] shrink-0'
++              )}
+             >
+               <TermButton
+                 icon={<BiSearch />}
+@@ -249,7 +299,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       {searching && (
+         <div
+           data-ui="search-results"
+-          className="space-y-8"
++          className={cn('space-y-8', keyboardOpen && '!mt-4')}
+           onClickCapture={(e) => {
+             if ((e.target as HTMLElement).closest('a')) history.add(query);
+           }}
+@@ -355,6 +405,82 @@ function useKeyboardCompletions(names: string[]) {
+   React.useEffect(() => () => show?.([]), [show]);
+ }
+ 
++const SEARCH_KEYS = ['abcdefghijklm', 'nopqrstuvwxyz'];
++
++function InlineSearchKeyboard({
++  keyboardRef,
++  onCharacter,
++  onDelete,
++  onDone,
++  onSystemKeyboard,
++}: {
++  keyboardRef: React.RefObject<HTMLDivElement | null>;
++  onCharacter: (character: string) => void;
++  onDelete: () => void;
++  onDone: () => void;
++  onSystemKeyboard: () => void;
++}) {
++  const [numbers, setNumbers] = React.useState(false);
++  React.useLayoutEffect(() => {
++    keyboardRef.current?.querySelector('button')?.focus({ preventScroll: true });
++  }, [keyboardRef]);
++  const keyClass =
++    'h-9 rounded-md bg-white/[0.07] px-2 text-sm text-white focus-visible:bg-white/25';
++  const rows = numbers ? ['1234567890', ".,:;!?@&-_'"] : SEARCH_KEYS;
++  return (
++    <div
++      ref={keyboardRef}
++      data-ui="search-keyboard"
++      role="group"
++      aria-label={t`Search keyboard`}
++      className="!mt-3 max-w-xl space-y-1.5"
++    >
++      {rows.map((row, rowIndex) => (
++        <div
++          key={rowIndex}
++          className="grid grid-cols-[repeat(13,minmax(0,1fr))] gap-1"
++        >
++          {Array.from(row, (character) => (
++            <button
++              key={character}
++              type="button"
++              className={keyClass}
++              onClick={() => onCharacter(character)}
++            >
++              {character}
++            </button>
++          ))}
++        </div>
++      ))}
++      <div className="flex flex-wrap gap-1">
++        <button
++          type="button"
++          className={keyClass}
++          onClick={() => setNumbers((shown) => !shown)}
++        >
++          {numbers ? 'ABC' : '123'}
++        </button>
++        <button
++          type="button"
++          className={keyClass}
++          onClick={() => onCharacter(' ')}
++        >
++          <Trans>Space</Trans>
++        </button>
++        <button type="button" className={keyClass} onClick={onDelete}>
++          <Trans>Delete</Trans>
++        </button>
++        <button type="button" className={keyClass} onClick={onSystemKeyboard}>
++          <Trans>System keyboard</Trans>
++        </button>
++        <button type="button" className={keyClass} onClick={onDone}>
++          <Trans>Done</Trans>
++        </button>
++      </div>
++    </div>
++  );
++}
++
+ const TermButton = React.forwardRef<
+   HTMLButtonElement,
+   React.ButtonHTMLAttributes<HTMLButtonElement> & {
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 81880c6..c858289 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -684,13 +684,19 @@ html[data-still-loading] .UI-Skeleton__root {
+   padding: 0.875rem 1rem;
+ }
+ 
+-:where(html[data-apple-tv]) :is([data-ui='settings-tab'], [data-ui='nav-item']):focus-visible {
++:where(html[data-apple-tv]) [data-ui='settings-tab']:focus-visible {
+   background: white;
+   color: black;
+   box-shadow: none;
+   outline: none !important;
+ }
+ 
++:where(html[data-apple-tv]) [data-ui='nav-item']:focus-visible {
++  background-color: rgb(255 255 255 / 18%);
++  color: white;
++  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 42%);
++}
++
+ :where(html[data-apple-tv]) [data-ui='player-button'] {
+   background-color: rgb(255 255 255 / 12%);
+ }
