@@ -1,0 +1,37 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 1d07c94..d674040 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -162,7 +162,7 @@ export function PlayerControls({
+   const [listing, setListing] = React.useState(false);
+   const [channels, setChannels] = React.useState(false);
+   const channel = useLiveChannel(item, live);
+-  const description = channel?.programme?.Overview?.trim() || item.Overview?.trim();
++  const description = item.Overview?.trim();
+   const behind = useBehindLive(player);
+   const [scrub, setScrub] = React.useState<{
+     fromMs: number;
+@@ -519,7 +519,7 @@ export function PlayerControls({
+       root={root}
+       bottomBar={bottomBar}
+       player={player}
+-      item={item}
++      item={appleTv() && live ? (channel?.programme ?? item) : item}
+       paused={state.paused}
+       waiting={state.waiting && !state.error}
+       onPointerType={(type) => setTouch(!tv && type === 'touch')}
+@@ -775,14 +775,6 @@ export function PlayerControls({
+             />
+           </>
+         )}
+-        {appleTv() && live && description && (
+-          <p
+-            data-ui="player-live-description"
+-            className="mb-2 w-fit max-w-full rounded-lg bg-black/90 px-3 py-2 text-sm text-white"
+-          >
+-            {description}
+-          </p>
+-        )}
+         <div className="flex items-center gap-1">
+           <div className={cn('hidden items-center gap-1', inBar)}>
+             <ControlButton
