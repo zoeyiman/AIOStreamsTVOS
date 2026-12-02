@@ -1,0 +1,22 @@
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 2f13868..f0c7561 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -822,3 +822,17 @@ html[data-native-search] [data-ui='page-body']:has(> [data-native-search-field])
+   background: rgb(255 255 255 / 23%);
+   color: white;
+ }
++
++/* The rail uses its web focus ring, including on the account button. */
++html[data-apple-tv] [data-ui='tv-rail'] button[data-ui='nav-item'] {
++  -webkit-appearance: none;
++  appearance: none;
++}
++
++html[data-apple-tv]:not([data-pointer-focus]) [data-ui='tv-rail'] button[data-ui='nav-item']:focus-visible {
++  background: transparent !important;
++  color: white !important;
++  box-shadow: none !important;
++  outline: 2px solid white !important;
++  outline-offset: -2px;
++}

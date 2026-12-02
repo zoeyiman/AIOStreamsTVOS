@@ -47,8 +47,12 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         super.viewDidAppear(animated)
         guard !opened else { return }
         opened = true
-        searchController.isActive = true
-        searchController.searchBar.becomeFirstResponder()
+        // Activate once after the container's initial focus update. Asking the bar
+        // to become first responder as well can replace the focused keyboard.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.closed, self.view.window != nil else { return }
+            self.searchController.isActive = true
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -75,10 +79,13 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         guard !closed else { return }
         updateSearchResults(for: searchController)
         closed = true
-        if let presenter = presentingViewController, !isBeingDismissed {
-            presenter.dismiss(animated: true) { [onClose] in onClose(submit) }
-        } else {
-            onClose(submit)
+        // UIKit can call the delegate while focus is moving off the keyboard.
+        DispatchQueue.main.async { [self] in
+            if let presenter = presentingViewController, !isBeingDismissed {
+                presenter.dismiss(animated: true) { [onClose] in onClose(submit) }
+            } else {
+                onClose(submit)
+            }
         }
     }
 }
