@@ -288,11 +288,8 @@ enum BridgeScript {
         "[data-ui='hero-shade'][data-name='bottom']", "[data-ui='item-backdrop-shade'][data-name='bottom']"]
         .join(',') + NO_MASK,
       "[data-ui='item-backdrop-shade'][data-name='bottom']" + shade('top', mix(70)),
-      SIDE + '{background:linear-gradient(to right,' + mix(65) + ',' + mix(22) + ' 26%,transparent)!important}',
-      "html[dir='rtl'] " + SIDE + '{background:linear-gradient(to left,' + mix(65) + ',' + mix(22) + ' 26%,transparent)!important}',
+      [SIDE, TRAILER_SIDE].join(',') + '{background:none!important}',
       "[data-ui='hero-shade'][data-name='bottom']" + shade('top', mix(24) + ' 32%'),
-      TRAILER_SIDE + shade('right', mix(38) + ' 23%'),
-      "html[dir='rtl'] " + TRAILER_SIDE + shade('left', mix(38) + ' 23%'),
       TRAILER_BOTTOM + shade('top', mix(32) + ' 22%'),
       TRAILER_TOP + '{background:linear-gradient(to bottom,' + mix(35) + ',transparent)!important}',
       [SOLID + "[data-ui='item-backdrop']", SOLID + "[data-ui='hero-art']", SOLID + "[data-ui='backdrop-frame']"]
@@ -302,6 +299,7 @@ enum BridgeScript {
       SOLID + "[data-ui='backdrop-frame']::after" + edge('right', 'top:0;bottom:0;left:0;width:12rem'),
       "html[dir='rtl']:not([data-art-wash]) [data-ui='backdrop-frame']::after" +
         edge('left', 'top:0;bottom:0;right:0;left:auto;width:12rem'),
+      "[data-ui='hero-art'] [data-ui='backdrop-frame']::after{background:none!important}",
     ];
     rules.push(...solidFades);
     /*
@@ -1580,6 +1578,26 @@ enum BridgeScript {
     value: Object.freeze({
       down(name, repeat) {
         const el = target();
+        // Enter Favourites at the first Type pill instead of a geometric match.
+        const favourites = el.matches?.('[data-ui="nav-item"][data-name="favourites"][aria-current="page"]');
+        const entersFavourites = favourites && (
+          (name === FROM_NAV() && el.closest?.(NAV_SIDE)) ||
+          (name === 'ArrowDown' && el.closest?.('[data-ui="top-tabs"]'))
+        );
+        const fromType = name === 'ArrowDown' &&
+          el.closest?.('[data-ui="favourites-filters"] [data-name="kind"]');
+        if (!repeat && (entersFavourites || fromType)) {
+          const filters = document.querySelector('[data-ui="favourites-filters"]:not([inert] *)');
+          const next = filters?.querySelector(entersFavourites
+            ? '[data-name="kind"] [data-ui="pill-tab"]:first-child'
+            : '[data-name="watch-status"] [aria-selected="true"]');
+          if (shown(next)) {
+            leftFrom = null;
+            swallowed = name;
+            focusNav(next);
+            return;
+          }
+        }
         // Back to the card the navigation was opened from.
         if (name === FROM_NAV() && !repeat && leftFrom && el.closest?.(NAV_SIDE) && shown(leftFrom)) {
           const card = leftFrom;

@@ -1,0 +1,136 @@
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 0233a63..64e80f2 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -180,6 +180,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+             !(nativeSearch && document.activeElement?.closest('[data-ui="nav-item"]'))
+           }
+           type="search"
++          intent={nativeSearch ? 'unstyled' : undefined}
+           autoComplete="off"
+           enterKeyHint="search"
+           value={term}
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 73fbb65..090fcd0 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -162,6 +162,7 @@ export function PlayerControls({
+   const [listing, setListing] = React.useState(false);
+   const [channels, setChannels] = React.useState(false);
+   const channel = useLiveChannel(item, live);
++  const description = channel?.programme?.Overview?.trim() || item.Overview?.trim();
+   const behind = useBehindLive(player);
+   const [scrub, setScrub] = React.useState<{
+     fromMs: number;
+@@ -556,7 +557,7 @@ export function PlayerControls({
+           data-ui="player-top-end"
+           className="ms-auto flex items-center gap-3"
+         >
+-          {appleTv() && !live && item.Overview && (
++          {appleTv() && !live && description && (
+             <ControlButton
+               name="details"
+               label={t`Details`}
+@@ -774,6 +775,14 @@ export function PlayerControls({
+             />
+           </>
+         )}
++        {appleTv() && live && description && (
++          <p
++            data-ui="player-live-description"
++            className="line-clamp-2 px-0.5 pb-2 text-sm text-gray-200"
++          >
++            {description}
++          </p>
++        )}
+         <div className="flex items-center gap-1">
+           <div className={cn('hidden items-center gap-1', inBar)}>
+             <ControlButton
+@@ -789,7 +798,7 @@ export function PlayerControls({
+             {barButton(buttons.next)}
+           </div>
+           {!touch && !tv && <Volume player={player} />}
+-          {appleTv() && live && item.Overview && (
++          {appleTv() && live && description && (
+             <ControlButton
+               name="details"
+               label={t`Details`}
+@@ -820,7 +829,7 @@ export function PlayerControls({
+         </div>
+       </div>
+ 
+-      {appleTv() && item.Overview && (
++      {appleTv() && description && (
+         <Modal
+           open={details}
+           onOpenChange={setDetails}
+@@ -837,7 +846,7 @@ export function PlayerControls({
+             tabIndex={0}
+             className="min-h-0 overflow-y-auto px-4 pb-4 pt-2 text-sm text-gray-300"
+           >
+-            {item.Overview}
++            {description}
+           </p>
+         </Modal>
+       )}
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 63e4735..bb05c65 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -211,7 +211,9 @@ export function useAppBackdrop(
+       if (next !== asked) drawn = false;
+       asked = next;
+       const scale = window.visualViewport?.scale || 1;
+-      const fade = edgesNow();
++      const edges = edgesNow();
++      const hero = art.current?.matches('[data-ui="hero-art"], [data-ui="hero-corner"]');
++      const fade = edges && hero ? { ...edges, start: 0 } : edges;
+       send({
+         src: next,
+         frame: scaled(at.box, scale),
+@@ -225,7 +227,7 @@ export function useAppBackdrop(
+         ...(fade && {
+           fade,
+           rtl: html.dir === 'rtl',
+-          frameFade: html.hasAttribute('data-art-wash')
++          frameFade: !hero && html.hasAttribute('data-art-wash')
+             ? frameFadeOf(at.target) * scale
+             : 0,
+         }),
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index f0c7561..dfa7cb1 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -757,8 +757,15 @@ html[data-still-loading] .UI-Skeleton__root {
+   border-radius: 0.625rem;
+ }
+ 
+-:where(html[data-apple-tv]) [data-ui='search-input']:focus-visible {
+-  border-color: #eeeef0;
++html[data-apple-tv] [data-native-search-field] [data-ui='search-input']:is(:hover, :focus) {
++  background: transparent;
++  border-color: transparent;
++  outline: none;
++  box-shadow: none;
++}
++
++html[data-apple-tv] [data-native-search-field]:focus-within [data-ui='search-input']::placeholder {
++  color: white;
+ }
+ 
+ :where(html[data-apple-tv]) [data-ui='live-tv'] [data-ui='pill-tabs'] {
+@@ -836,3 +843,14 @@ html[data-apple-tv]:not([data-pointer-focus]) [data-ui='tv-rail'] button[data-ui
+   outline: 2px solid white !important;
+   outline-offset: -2px;
+ }
++
++/* Suppress the horizontal hero fade while retaining the vertical fade. */
++html[data-apple-tv] [data-ui='hero-shade'][data-name='side'] {
++  display: none;
++}
++
++html[data-apple-tv] [data-ui='hero-corner'],
++html[data-apple-tv] [data-ui='hero-art'] [data-ui='backdrop-frame'] {
++  -webkit-mask-image: none !important;
++  mask-image: none !important;
++}
