@@ -1,0 +1,18 @@
+diff --git a/packages/web/src/components/shell/nav/common.tsx b/packages/web/src/components/shell/nav/common.tsx
+index 0417bd7..0a1aa0a 100644
+--- a/packages/web/src/components/shell/nav/common.tsx
++++ b/packages/web/src/components/shell/nav/common.tsx
+@@ -57,9 +57,11 @@ export function select(item: SidebarItem) {
+   return (e: React.MouseEvent<HTMLButtonElement>) => {
+     const pickedOnFocus = focusPicks.has(e.currentTarget);
+     if (!pickedOnFocus) (document.activeElement as HTMLElement | null)?.blur();
+-    if (!pickedOnFocus && item.id === 'search' && appleTv()) {
++    if (item.id === 'search' && appleTv()) {
+       if (!item.isCurrent) item.onClick?.(e);
+-      document.dispatchEvent(new Event('tvos-search-tab-selected'));
++      document.dispatchEvent(
++        new CustomEvent('tvos-search-tab-selected', { detail: pickedOnFocus })
++      );
+       return;
+     }
+     item.onClick?.(e);

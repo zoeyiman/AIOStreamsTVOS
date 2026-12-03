@@ -1299,14 +1299,16 @@ enum BridgeScript {
     });
   };
 
-  // An explicit Search tab selection opens the native search interface as
-  // soon as the route has drawn. Merely moving past the tab keeps nav focus.
+  // Search opens directly into the native keyboard. Briefly wait for a
+  // focused tab to settle so an arrow passing through it can keep moving.
   let pendingSearchEntry = 0;
-  document.addEventListener('tvos-search-tab-selected', () => {
+  document.addEventListener('tvos-search-tab-selected', (event) => {
     const request = ++pendingSearchEntry;
     const until = performance.now() + 1400;
     const open = () => {
       if (request !== pendingSearchEntry || editing) return;
+      if (event.detail && !document.activeElement?.matches('[data-ui="nav-item"][data-name="search"]'))
+        return;
       const input = document.querySelector('[data-ui="search-input"]:not([inert] *)');
       if (shown(input) && /^#\/search(?:[?]|$)/.test(location.hash)) {
         input.focus({ preventScroll: true });
@@ -1315,7 +1317,8 @@ enum BridgeScript {
         requestAnimationFrame(open);
       }
     };
-    requestAnimationFrame(open);
+    if (event.detail) setTimeout(open, 280);
+    else requestAnimationFrame(open);
   });
 
   /*
