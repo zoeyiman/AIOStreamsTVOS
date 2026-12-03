@@ -1299,6 +1299,25 @@ enum BridgeScript {
     });
   };
 
+  // An explicit Search tab selection opens the native search interface as
+  // soon as the route has drawn. Merely moving past the tab keeps nav focus.
+  let pendingSearchEntry = 0;
+  document.addEventListener('tvos-search-tab-selected', () => {
+    const request = ++pendingSearchEntry;
+    const until = performance.now() + 1400;
+    const open = () => {
+      if (request !== pendingSearchEntry || editing) return;
+      const input = document.querySelector('[data-ui="search-input"]:not([inert] *)');
+      if (shown(input) && /^#\/search(?:[?]|$)/.test(location.hash)) {
+        input.focus({ preventScroll: true });
+        openKeyboard(input);
+      } else if (performance.now() < until) {
+        requestAnimationFrame(open);
+      }
+    };
+    requestAnimationFrame(open);
+  });
+
   /*
    * The top tabs (upstream's components/shell/nav/top-tabs.tsx) lay out as three columns, the logo,
    * the tabs and the end pill, the two sides kept equal (`1fr auto 1fr`) so the tabs are centred on

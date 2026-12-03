@@ -1,0 +1,83 @@
+diff --git a/packages/web/src/components/shell/nav/common.tsx b/packages/web/src/components/shell/nav/common.tsx
+index 5acd79d..0417bd7 100644
+--- a/packages/web/src/components/shell/nav/common.tsx
++++ b/packages/web/src/components/shell/nav/common.tsx
+@@ -1,6 +1,7 @@
+ import React from 'react';
+ import type { SidebarItem } from '@aiostreams/ui/shared/sidebar';
+ import { cn } from '@aiostreams/ui/core/styling';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { pickOnFocus } from '@/lib/input';
+ import { BrandLogo } from '@/components/brand-logo';
+ 
+@@ -54,8 +55,13 @@ const focusPicks = new WeakSet<HTMLButtonElement>();
+ 
+ export function select(item: SidebarItem) {
+   return (e: React.MouseEvent<HTMLButtonElement>) => {
+-    if (!focusPicks.has(e.currentTarget))
+-      (document.activeElement as HTMLElement | null)?.blur();
++    const pickedOnFocus = focusPicks.has(e.currentTarget);
++    if (!pickedOnFocus) (document.activeElement as HTMLElement | null)?.blur();
++    if (!pickedOnFocus && item.id === 'search' && appleTv()) {
++      if (!item.isCurrent) item.onClick?.(e);
++      document.dispatchEvent(new Event('tvos-search-tab-selected'));
++      return;
++    }
+     item.onClick?.(e);
+   };
+ }
+@@ -109,7 +115,17 @@ export function NavEntry({
+       data-name={item.id}
+       data-focus="own"
+       ref={entry}
+-      {...(activateOnFocus && focus)}
++      onFocus={
++        activateOnFocus
++          ? (event) => {
++              if (
++                event.relatedTarget instanceof Element &&
++                event.relatedTarget.closest('[data-ui="nav-item"]')
++              ) focus.onFocus();
++            }
++          : undefined
++      }
++      onBlur={activateOnFocus ? focus.onBlur : undefined}
+       aria-current={item.isCurrent ? 'page' : undefined}
+       className={cn(
+         'flex h-12 flex-none items-center gap-4 overflow-hidden whitespace-nowrap rounded-full px-3.5 font-medium focus-visible:text-white',
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index ac349dd..eb36a90 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1173,11 +1173,21 @@ export function move(dir: Direction): boolean {
+     if (x || y) drifts.push([box, x, y]);
+   }
+   // Any other way stays in such a box, as what it covers lies beside it.
+-  const within = exit && !out ? exit : root;
++  // Up on a detail page stays with the title, even at its upper edge.
++  const detail =
++    dir === 'up' &&
++    document.documentElement.hasAttribute('data-apple-tv') &&
++    from.closest<HTMLElement>('[data-ui="item-page"]');
++  const within = detail || (exit && !out ? exit : root);
+   // Up from a row's cards, its title, even where focus came down from the row above.
+   let near =
+     titleAbove(from, dir) ??
+-    (back && canFocus(back) && !titleToTitle(from, back) ? back : null);
++    (back &&
++    (!detail || detail.contains(back)) &&
++    canFocus(back) &&
++    !titleToTitle(from, back)
++      ? back
++      : null);
+   // A box entered at its named element, as tabs at the picked one, has more of it to pass on the way back.
+   const entered = near && from.closest<HTMLElement>('[data-nav-enter]');
+   if (entered && !entered.contains(near)) {
+@@ -1216,6 +1226,7 @@ export function move(dir: Direction): boolean {
+   }
+   const to = near === back ? near : entry(near, from);
+   // Down into a row from outside it, its title before its cards.
++  if (detail && !detail.contains(to)) return false;
+   moveTo(titleBelow(to, from, dir) ?? to, dir);
+   return true;
+ }
