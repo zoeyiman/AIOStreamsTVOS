@@ -1306,6 +1306,13 @@ enum BridgeScript {
 
   const SEARCH_RESULT_CARDS = 'a[data-ui="poster-card"], a[data-ui="person-card"], ' +
     '[data-ui="wide-card"]:is(a, button, [tabindex])';
+  const SEARCH_SUGGESTIONS = '[data-ui="search-suggestions"]';
+  const searchSuggestion = (page, query) => {
+    const list = page?.querySelector(SEARCH_SUGGESTIONS);
+    return list?.getAttribute('data-search-suggestion-query') === query
+      ? [...list.querySelectorAll('button:not(:disabled)')].find(shown)
+      : undefined;
+  };
   const librarySearchPath = () => /^#\/search(?:[?]|$)/.test(location.hash);
   const canOpenLibrarySearch = (input) =>
     !editing && shown(input) && !input.closest('[inert]') && librarySearchPath();
@@ -1629,13 +1636,27 @@ enum BridgeScript {
             return;
           }
         }
-        if (name === 'ArrowUp' && !repeat && !editing && librarySearchPath()) {
-          const results = el.closest?.('[data-ui="search-results"]');
-          const card = el.closest?.(SEARCH_RESULT_CARDS);
+        if (!repeat && !editing && librarySearchPath()) {
+          const page = el.closest?.('[data-ui="page-body"]');
+          const input = page?.querySelector('[data-ui="search-input"]');
+          const suggestions = el.closest?.(SEARCH_SUGGESTIONS);
+          const results = page?.querySelector('[data-ui="search-results"]');
           const first = results && [...results.querySelectorAll(SEARCH_RESULT_CARDS)].find(shown);
-          if (card && first &&
-              Math.abs(card.getBoundingClientRect().top - first.getBoundingClientRect().top) < 8) {
-            const input = results.closest('[data-ui="page-body"]')?.querySelector('[data-ui="search-input"]');
+          const card = el.closest?.(SEARCH_RESULT_CARDS);
+          const firstRow = card && first &&
+            Math.abs(card.getBoundingClientRect().top - first.getBoundingClientRect().top) < 8;
+          if (name === 'ArrowDown' && suggestions && first) {
+            swallowed = name;
+            first.focus({ focusVisible: true });
+            return;
+          }
+          if (name === 'ArrowUp' && (suggestions || firstRow)) {
+            const suggestion = !suggestions && searchSuggestion(page, input?.value.trim());
+            if (suggestion) {
+              swallowed = name;
+              suggestion.focus({ focusVisible: true });
+              return;
+            }
             if (canOpenLibrarySearch(input)) {
               swallowed = name;
               openKeyboard(input);
@@ -1710,9 +1731,9 @@ enum BridgeScript {
         if (!editing?.matches('[data-ui="search-input"]')) return;
         document.documentElement.setAttribute('data-native-search', '');
         const query = editing.value.trim();
-        const results = editing.closest('[data-ui="page-body"]')
-          ?.querySelector('[data-ui="search-results"][data-search-result-ready]');
-        if (results?.getAttribute('data-search-result-query') === query)
+        const page = editing.closest('[data-ui="page-body"]');
+        const results = page?.querySelector('[data-ui="search-results"][data-search-result-ready]');
+        if (searchSuggestion(page, query) || results?.getAttribute('data-search-result-query') === query)
           send({ type: 'tvos-library-results', query, ready: true });
       },
       /** Each change on the app's search keyboard, into the field it was opened for. */
@@ -1736,14 +1757,16 @@ enum BridgeScript {
         el.focus({ preventScroll: true });
         if (moveToResults && el.matches('[data-ui="search-input"]')) {
           const page = el.closest('[data-ui="page-body"]');
+          window.scrollTo(0, 0);
           const until = performance.now() + 1400;
           const move = () => {
             if (!el.isConnected || document.activeElement !== el) return;
             const results = page?.querySelector('[data-ui="search-results"]');
             const current = results?.getAttribute('data-search-result-query') === el.value.trim();
-            const result = current && [...results.querySelectorAll(SEARCH_RESULT_CARDS)].find(shown);
+            const result = searchSuggestion(page, el.value.trim()) ||
+              (current && [...results.querySelectorAll(SEARCH_RESULT_CARDS)].find(shown));
             if (result) {
-              result.focus({ focusVisible: true });
+              focusNav(result);
             } else if (performance.now() < until) {
               requestAnimationFrame(move);
             } else {

@@ -1,0 +1,67 @@
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 29721ff..b582290 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -100,11 +100,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     ? []
+     : (episodes.data?.Items ?? []);
+   const suggesting = typed !== chosen;
+-  const suggestions = useSearchSuggestions(
+-    useDebounce(typed, 200),
+-    SUGGESTIONS,
+-    suggesting
+-  );
++  const suggestionQuery = useDebounce(typed, 200);
++  const suggestions = useSearchSuggestions(suggestionQuery, SUGGESTIONS, suggesting);
+   const history = useSearchHistory(user.Id!);
+   const choose = (picked: string) => {
+     const next = picked.trim();
+@@ -123,8 +120,11 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     }
+   }, [query, initialTerm]);
+ 
++  const suggestionsSettled =
++    !suggesting ||
++    (suggestionQuery === typed && !suggestions.isPending && !suggestions.isPlaceholderData);
+   const hints =
+-    suggesting && typed.length >= 2
++    suggesting && typed.length >= 2 && (!nativeSearch || suggestionsSettled)
+       ? (suggestions.data?.SearchHints ?? [])
+       : [];
+   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
+@@ -172,14 +172,16 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     !!collectionItems.length ||
+     !!episodeItems.length;
+ 
++  const resultsReady = typed === query && searching && found;
++  const handoffReady = suggestionsSettled && (hints.length > 0 || resultsReady);
+   React.useEffect(() => {
+     if (!nativeSearch || !shown) return;
+     appBridge()?.send({
+       type: 'tvos-library-results',
+       query: typed,
+-      ready: typed === query && searching && found,
++      ready: handoffReady,
+     });
+-  }, [nativeSearch, shown, typed, query, searching, found]);
++  }, [nativeSearch, shown, typed, handoffReady]);
+ 
+   return (
+     <PageBody>
+@@ -218,6 +220,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       {hints.length > 0 && (
+         <ul
+           data-ui="search-suggestions"
++          data-search-suggestion-query={suggestionQuery}
+           className={cn(
+             '-mx-2',
+             nativeSearch ? '!mt-2 flex gap-2 overflow-x-auto p-2' : 'max-w-xl'
+@@ -306,7 +309,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+         <div
+           data-ui="search-results"
+           data-search-result-query={query}
+-          data-search-result-ready={(typed === query && found) || undefined}
++          data-search-result-ready={(suggestionsSettled && resultsReady) || undefined}
+           className={cn('space-y-8', nativeSearch && '!mt-3 border-t border-white/25 pt-3')}
+           onClickCapture={(e) => {
+             if ((e.target as HTMLElement).closest('a')) history.add(query);
