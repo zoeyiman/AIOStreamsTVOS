@@ -1278,9 +1278,14 @@ enum BridgeScript {
     editing = el;
     const search = isSearchField(el);
     const library = el.matches('[data-ui="search-input"]');
+    const topTabs = library && document.querySelector('[data-ui="top-tabs"]');
+    const tabBottom = topTabs && shown(topTabs) ? topTabs.getBoundingClientRect().bottom : 0;
     send({
       type: library ? 'tvos-library-search' : 'tvos-keyboard',
-      ...(library && { dark: document.documentElement.classList.contains('dark') }),
+      ...(library && {
+        dark: document.documentElement.classList.contains('dark'),
+        topInset: Math.max(0, tabBottom) * (window.visualViewport?.scale || 1),
+      }),
       value: el.value || '',
       label:
         el.getAttribute('aria-label') ||
@@ -1299,26 +1304,28 @@ enum BridgeScript {
     });
   };
 
-  // Search opens directly into the native keyboard. Briefly wait for a
-  // focused tab to settle so an arrow passing through it can keep moving.
+  const librarySearchPath = () => /^#\/search(?:[?]|$)/.test(location.hash);
+  const canOpenLibrarySearch = (input) =>
+    !editing && shown(input) && !input.closest('[inert]') && librarySearchPath();
+  // This also runs when the route was activated by moving past the tabs.
+  document.addEventListener('tvos-search-page-shown', (event) => {
+    if (canOpenLibrarySearch(event.target)) openKeyboard(event.target);
+  });
+  // Selecting the current tab lets the user edit the query again.
   let pendingSearchEntry = 0;
-  document.addEventListener('tvos-search-tab-selected', (event) => {
+  document.addEventListener('tvos-search-tab-selected', () => {
     const request = ++pendingSearchEntry;
     const until = performance.now() + 1400;
     const open = () => {
       if (request !== pendingSearchEntry || editing) return;
-      if (event.detail && !document.activeElement?.matches('[data-ui="nav-item"][data-name="search"]'))
-        return;
       const input = document.querySelector('[data-ui="search-input"]:not([inert] *)');
-      if (shown(input) && /^#\/search(?:[?]|$)/.test(location.hash)) {
-        input.focus({ preventScroll: true });
+      if (canOpenLibrarySearch(input)) {
         openKeyboard(input);
       } else if (performance.now() < until) {
         requestAnimationFrame(open);
       }
     };
-    if (event.detail) setTimeout(open, 280);
-    else requestAnimationFrame(open);
+    requestAnimationFrame(open);
   });
 
   /*
@@ -1701,7 +1708,11 @@ enum BridgeScript {
         swallowed = null;
         if (!el || !el.isConnected) return;
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        el.focus();
+        const focusSearchTab = () => {
+          const tabs = [...document.querySelectorAll('[data-ui="nav-item"][data-name="search"]')];
+          tabs.find(shown)?.focus({ preventScroll: true, focusVisible: true });
+        };
+        el.focus({ preventScroll: true });
         if (moveToResults && el.matches('[data-ui="search-input"]')) {
           const page = el.closest('[data-ui="page-body"]');
           const until = performance.now() + 1400;
@@ -1716,6 +1727,8 @@ enum BridgeScript {
               result.focus({ focusVisible: true });
             } else if (performance.now() < until) {
               requestAnimationFrame(move);
+            } else {
+              focusSearchTab();
             }
           };
           requestAnimationFrame(move);
@@ -1729,6 +1742,11 @@ enum BridgeScript {
             bubbles: true,
             cancelable: true,
           }));
+          focusSearchTab();
+          return;
+        }
+        if (el.matches('[data-ui="search-input"]')) {
+          focusSearchTab();
           return;
         }
         const form = el.form;

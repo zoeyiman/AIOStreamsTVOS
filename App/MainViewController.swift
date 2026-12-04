@@ -513,6 +513,7 @@ final class MainViewController: UIViewController, RemoteReceiver {
             text: message.text("value") ?? "",
             prompt: message.text("label") ?? "",
             dark: dark,
+            topInset: CGFloat(max(0, min(240, message.number("topInset") ?? 0))),
             onChange: { [weak self] text in
                 guard let self else { return }
                 self.callTV("input(\(self.jsString(text)))")

@@ -23,7 +23,7 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
     private var closed = false
     private var opened = false
 
-    init(text: String, prompt: String, dark: Bool,
+    init(text: String, prompt: String, dark: Bool, topInset: CGFloat = 0,
          onChange: @escaping (String) -> Void,
          onClose: @escaping (Bool, Bool) -> Void) {
         lastText = text
@@ -52,6 +52,7 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         search.hidesNavigationBarDuringPresentation = false
         search.searchBar.text = text
         search.searchBar.placeholder = prompt
+        search.additionalSafeAreaInsets.top = topInset
         super.init(searchController: search)
         modalPresentationStyle = .overFullScreen
         overrideUserInterfaceStyle = dark ? .dark : .light
