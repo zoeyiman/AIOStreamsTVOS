@@ -1727,6 +1727,9 @@ enum BridgeScript {
         }
         key('keyup', name);
       },
+      searchTabFocus(focused) {
+        document.documentElement.toggleAttribute('data-native-search-tab-focus', focused);
+      },
       showSearch() {
         if (!editing?.matches('[data-ui="search-input"]')) return;
         document.documentElement.setAttribute('data-native-search', '');
@@ -1742,10 +1745,11 @@ enum BridgeScript {
         if (el && el.isConnected) setValue(el, value);
       },
       /** The app's keyboard closed; with `submit`, the field's form is sent. */
-      done(submit, moveToResults = false) {
+      done(submit, moveToResults = false, tabDirection = null) {
         const el = editing;
         editing = null;
         document.documentElement.removeAttribute('data-native-search');
+        document.documentElement.removeAttribute('data-native-search-tab-focus');
         // The key that opened the keyboard was let go over it, out of the page's sight.
         swallowed = null;
         if (!el || !el.isConnected) return;
@@ -1789,6 +1793,10 @@ enum BridgeScript {
         }
         if (el.matches('[data-ui="search-input"]')) {
           focusSearchTab();
+          if (tabDirection) {
+            key('keydown', tabDirection);
+            key('keyup', tabDirection);
+          }
           return;
         }
         const form = el.form;

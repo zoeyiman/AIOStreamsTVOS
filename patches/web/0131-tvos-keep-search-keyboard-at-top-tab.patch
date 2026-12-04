@@ -1,0 +1,13 @@
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 879890d..1505616 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -861,3 +861,8 @@ html[data-apple-tv] [data-ui='hero-art'] [data-ui='backdrop-frame'] {
+     inset-inline-start: calc(var(--side-bar, 0px) + var(--hero-top-gutter, 0px));
+   }
+ }
++
++html[data-native-search-tab-focus] [data-ui='top-tabs'] [data-ui='nav-item'][data-name='search'] {
++  outline: 2px solid white;
++  outline-offset: -2px;
++}

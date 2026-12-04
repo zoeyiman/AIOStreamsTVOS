@@ -3,13 +3,34 @@ import UIKit
 /// Receives directional focus from UIKit before returning it to the web page.
 private final class SearchFocusHandoff: UIView {
     var enabled = false
+    var changed: ((Bool) -> Void)?
+    var leaveSideways: ((String) -> Void)?
     var reached: (() -> Void)?
     override var canBecomeFocused: Bool { enabled }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext,
                                  with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        if context.nextFocusedItem === self { reached?() }
+        if context.nextFocusedItem === self {
+            changed?(true)
+            reached?()
+        } else if context.previouslyFocusedItem === self {
+            changed?(false)
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let leaveSideways {
+            if presses.contains(where: { $0.type == .leftArrow }) {
+                leaveSideways("ArrowLeft")
+                return
+            }
+            if presses.contains(where: { $0.type == .rightArrow }) {
+                leaveSideways("ArrowRight")
+                return
+            }
+        }
+        super.pressesBegan(presses, with: event)
     }
 }
 
@@ -17,7 +38,7 @@ private final class SearchFocusHandoff: UIView {
 final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdating,
     UISearchBarDelegate, UISearchControllerDelegate {
     private let onChange: (String) -> Void
-    private let onClose: (Bool, Bool) -> Void
+    private let onClose: (Bool, Bool, String?) -> Void
     private let handoff = SearchFocusHandoff()
     private let tabsHandoff = SearchFocusHandoff()
     private var readyQuery: String?
@@ -27,7 +48,8 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
 
     init(text: String, prompt: String, dark: Bool, topInset: CGFloat = 0,
          onChange: @escaping (String) -> Void,
-         onClose: @escaping (Bool, Bool) -> Void) {
+         onTabFocus: @escaping (Bool) -> Void = { _ in },
+         onClose: @escaping (Bool, Bool, String?) -> Void) {
         lastText = text
         self.onChange = onChange
         self.onClose = onClose
@@ -75,7 +97,10 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         search.searchBar.delegate = self
         search.delegate = self
         handoff.reached = { [weak self] in self?.finish(submit: false, moveToResults: true) }
-        tabsHandoff.reached = { [weak self] in self?.finish(submit: false, fromTabs: true) }
+        tabsHandoff.changed = onTabFocus
+        tabsHandoff.leaveSideways = { [weak self] direction in
+            self?.finish(submit: false, tabDirection: direction)
+        }
     }
 
     @available(*, unavailable)
@@ -127,16 +152,16 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         finish(submit: false)
     }
 
-    private func finish(submit: Bool, moveToResults: Bool = false, fromTabs: Bool = false) {
+    private func finish(submit: Bool, moveToResults: Bool = false, tabDirection: String? = nil) {
         guard !closed else { return }
         updateSearchResults(for: searchController)
         closed = true
         // UIKit can call the delegate while focus is moving off the keyboard.
         DispatchQueue.main.async { [self] in
             if let presenter = presentingViewController, !isBeingDismissed {
-                presenter.dismiss(animated: !moveToResults && !fromTabs) { [onClose] in onClose(submit, moveToResults) }
+                presenter.dismiss(animated: !moveToResults && tabDirection == nil) { [onClose] in onClose(submit, moveToResults, tabDirection) }
             } else {
-                onClose(submit, moveToResults)
+                onClose(submit, moveToResults, tabDirection)
             }
         }
     }

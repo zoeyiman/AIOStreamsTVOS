@@ -518,10 +518,15 @@ final class MainViewController: UIViewController, RemoteReceiver {
                 guard let self else { return }
                 self.callTV("input(\(self.jsString(text)))")
             },
-            onClose: { [weak self, weak window] submit, moveToResults in
+            onTabFocus: { [weak self] focused in
+                self?.callTV("searchTabFocus(\(focused))")
+            },
+            onClose: { [weak self, weak window] submit, moveToResults, tabDirection in
                 if let previousStyle { window?.overrideUserInterfaceStyle = previousStyle }
                 self?.web?.focusPage()
-                self?.callTV("done(\(submit),\(moveToResults))")
+                guard let self else { return }
+                let direction = tabDirection.map(self.jsString) ?? "null"
+                self.callTV("done(\(submit),\(moveToResults),\(direction))")
             }
         )
         present(search, animated: true)
