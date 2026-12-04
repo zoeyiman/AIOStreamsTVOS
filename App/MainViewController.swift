@@ -524,8 +524,8 @@ final class MainViewController: UIViewController, RemoteReceiver {
                 self?.callTV("done(\(submit),\(moveToResults))")
             }
         )
-        callTV("showSearch()")
         present(search, animated: true)
+        callTV("showSearch()")
     }
 
     /// Shows the native tvOS entry sheet for login and other individual text fields.
@@ -690,6 +690,11 @@ final class MainViewController: UIViewController, RemoteReceiver {
             TopShelf.publish(message)
         case "tvos-library-search":
             showLibrarySearch(message)
+        case "tvos-library-results":
+            if let query = message.text("query") {
+                (presentedViewController as? LibrarySearch)?
+                    .updateResultReadiness(query: query, ready: message.flag("ready") == true)
+            }
         case "tvos-keyboard":
             showKeyboard(message)
         case "tvos-language":

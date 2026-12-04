@@ -1,7 +1,7 @@
 import UIKit
 
-/// The web results are visible behind this view. Receiving focus here hands it to them.
-private final class SearchResultsHandoff: UIView {
+/// Receives directional focus from UIKit before returning it to the web page.
+private final class SearchFocusHandoff: UIView {
     var enabled = false
     var reached: (() -> Void)?
     override var canBecomeFocused: Bool { enabled }
@@ -18,7 +18,9 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
     UISearchBarDelegate, UISearchControllerDelegate {
     private let onChange: (String) -> Void
     private let onClose: (Bool, Bool) -> Void
-    private let handoff = SearchResultsHandoff()
+    private let handoff = SearchFocusHandoff()
+    private let tabsHandoff = SearchFocusHandoff()
+    private var readyQuery: String?
     private var lastText: String
     private var closed = false
     private var opened = false
@@ -53,14 +55,27 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         search.searchBar.text = text
         search.searchBar.placeholder = prompt
         search.additionalSafeAreaInsets.top = topInset
+        if topInset > 0 {
+            let tabsTarget = tabsHandoff
+            tabsTarget.isAccessibilityElement = true
+            tabsTarget.accessibilityLabel = NSLocalizedString("Search", comment: "Apple TV Search tab")
+            tabsTarget.translatesAutoresizingMaskIntoConstraints = false
+            search.view.addSubview(tabsTarget)
+            NSLayoutConstraint.activate([
+                tabsTarget.leadingAnchor.constraint(equalTo: search.view.leadingAnchor),
+                tabsTarget.trailingAnchor.constraint(equalTo: search.view.trailingAnchor),
+                tabsTarget.topAnchor.constraint(equalTo: search.view.topAnchor),
+                tabsTarget.heightAnchor.constraint(equalToConstant: topInset),
+            ])
+        }
         super.init(searchController: search)
         modalPresentationStyle = .overFullScreen
         overrideUserInterfaceStyle = dark ? .dark : .light
         search.searchResultsUpdater = self
         search.searchBar.delegate = self
         search.delegate = self
-        handoff.enabled = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
         handoff.reached = { [weak self] in self?.finish(submit: false, moveToResults: true) }
+        tabsHandoff.reached = { [weak self] in self?.finish(submit: false, fromTabs: true) }
     }
 
     @available(*, unavailable)
@@ -80,6 +95,7 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.closed, self.view.window != nil else { return }
             self.searchController.isActive = true
+            self.tabsHandoff.enabled = true
         }
     }
 
@@ -91,10 +107,16 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
     func updateSearchResults(for searchController: UISearchController) {
         let text = searchController.searchBar.text ?? ""
         guard !closed else { return }
-        handoff.enabled = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+        handoff.enabled = readyQuery == text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text != lastText else { return }
         lastText = text
         onChange(text)
+    }
+
+    func updateResultReadiness(query: String, ready: Bool) {
+        guard !closed, query == lastText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        readyQuery = ready ? query : nil
+        handoff.enabled = ready
     }
 
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -105,14 +127,14 @@ final class LibrarySearch: UISearchContainerViewController, UISearchResultsUpdat
         finish(submit: false)
     }
 
-    private func finish(submit: Bool, moveToResults: Bool = false) {
+    private func finish(submit: Bool, moveToResults: Bool = false, fromTabs: Bool = false) {
         guard !closed else { return }
         updateSearchResults(for: searchController)
         closed = true
         // UIKit can call the delegate while focus is moving off the keyboard.
         DispatchQueue.main.async { [self] in
             if let presenter = presentingViewController, !isBeingDismissed {
-                presenter.dismiss(animated: true) { [onClose] in onClose(submit, moveToResults) }
+                presenter.dismiss(animated: !moveToResults && !fromTabs) { [onClose] in onClose(submit, moveToResults) }
             } else {
                 onClose(submit, moveToResults)
             }

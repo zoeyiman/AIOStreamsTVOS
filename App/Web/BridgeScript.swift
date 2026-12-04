@@ -1304,6 +1304,8 @@ enum BridgeScript {
     });
   };
 
+  const SEARCH_RESULT_CARDS = 'a[data-ui="poster-card"], a[data-ui="person-card"], ' +
+    '[data-ui="wide-card"]:is(a, button, [tabindex])';
   const librarySearchPath = () => /^#\/search(?:[?]|$)/.test(location.hash);
   const canOpenLibrarySearch = (input) =>
     !editing && shown(input) && !input.closest('[inert]') && librarySearchPath();
@@ -1627,6 +1629,20 @@ enum BridgeScript {
             return;
           }
         }
+        if (name === 'ArrowUp' && !repeat && !editing && librarySearchPath()) {
+          const results = el.closest?.('[data-ui="search-results"]');
+          const card = el.closest?.(SEARCH_RESULT_CARDS);
+          const first = results && [...results.querySelectorAll(SEARCH_RESULT_CARDS)].find(shown);
+          if (card && first &&
+              Math.abs(card.getBoundingClientRect().top - first.getBoundingClientRect().top) < 8) {
+            const input = results.closest('[data-ui="page-body"]')?.querySelector('[data-ui="search-input"]');
+            if (canOpenLibrarySearch(input)) {
+              swallowed = name;
+              openKeyboard(input);
+              return;
+            }
+          }
+        }
         // Back to the card the navigation was opened from.
         if (name === FROM_NAV() && !repeat && leftFrom && el.closest?.(NAV_SIDE) && shown(leftFrom)) {
           const card = leftFrom;
@@ -1691,8 +1707,13 @@ enum BridgeScript {
         key('keyup', name);
       },
       showSearch() {
-        if (editing?.matches('[data-ui="search-input"]'))
-          document.documentElement.setAttribute('data-native-search', '');
+        if (!editing?.matches('[data-ui="search-input"]')) return;
+        document.documentElement.setAttribute('data-native-search', '');
+        const query = editing.value.trim();
+        const results = editing.closest('[data-ui="page-body"]')
+          ?.querySelector('[data-ui="search-results"][data-search-result-ready]');
+        if (results?.getAttribute('data-search-result-query') === query)
+          send({ type: 'tvos-library-results', query, ready: true });
       },
       /** Each change on the app's search keyboard, into the field it was opened for. */
       input(value) {
@@ -1719,10 +1740,8 @@ enum BridgeScript {
           const move = () => {
             if (!el.isConnected || document.activeElement !== el) return;
             const results = page?.querySelector('[data-ui="search-results"]');
-            const cards = 'a[data-ui="poster-card"], a[data-ui="person-card"], ' +
-              '[data-ui="wide-card"]:is(a, button, [tabindex])';
             const current = results?.getAttribute('data-search-result-query') === el.value.trim();
-            const result = current && [...results.querySelectorAll(cards)].find(shown);
+            const result = current && [...results.querySelectorAll(SEARCH_RESULT_CARDS)].find(shown);
             if (result) {
               result.focus({ focusVisible: true });
             } else if (performance.now() < until) {
